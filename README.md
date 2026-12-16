@@ -16,7 +16,7 @@
 ## 1분 재현 (운영진용)
 
 ```bash
-git clone https://github.com/sfex11/columnist-curator-agent.git
+git clone https://github.com/Daegu-Agent-Crew/columnist-curator-agent.git
 cd columnist-curator-agent
 python -m venv .venv && source .venv/bin/activate
 pip install -e .           # deepagents, langchain, langgraph, pydantic, pyyaml, rich
