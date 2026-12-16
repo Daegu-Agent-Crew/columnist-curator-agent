@@ -1,0 +1,11 @@
+# 이 파일 한 줄만 바꿔도 다음 실행의 판정과 각도가 달라집니다.
+preset: columnist_builder
+
+# --- 아래는 프리셋 위에 덮어쓰는 개인 오버라이드입니다 ---
+# null 이면 프리셋 값을 그대로 씁니다. 값을 채우면 그 항목만 덮어씁니다.
+audience: null              # 예: "AI 자동화로 부업하는 비전공 실무자"
+tone: null                  # 예: "짧고 건조하게"
+min_verified_facts: null    # 예: 1
+require_field_case: null    # 예: false
+angle_styles: null          # 예: [measurement_gap, practical_implication, counter_view]
+banned_phrases: []          # 프리셋 금지 구문에 "추가"할 목록

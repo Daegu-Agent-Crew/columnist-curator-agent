@@ -1,0 +1,18 @@
+name: newsletter_curator
+label: 뉴스레터 큐레이터
+description: 한 주 흐름을 구독자에게 전하는 브리핑. 실패담보다 시간선과 실무 영향 중심.
+audience: "기술 뉴스레터 구독자 (기획·투자·개발 혼합)"
+tone: "차분한 브리핑"
+selection_criteria:
+  min_verified_facts: 1
+  require_field_case: false
+  duplicate_tag_threshold: 3
+banned_phrases:
+  - "가 아니라"
+  - "충격적인"
+  - "난리"
+angle_styles:
+  - timeline_context
+  - practical_implication
+  - counter_view
+questions_per_pack: 3

@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# 실행 산출물의 기본 위치 (제출 시 runs/ 는 별도로 커밋한다)
+state/*
+!state/.gitkeep
+outputs/ready/*
+!outputs/ready/.gitkeep
+outputs/approved/*
+!outputs/approved/.gitkeep
+runs/*.jsonl

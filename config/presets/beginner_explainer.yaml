@@ -1,0 +1,18 @@
+name: beginner_explainer
+label: 입문자 해설
+description: 비전공 독자에게 한 사건을 풀어 설명하는 재료. 쉬운 말, 숫자는 하나만.
+audience: "AI를 처음 접하는 비전공 실무자"
+tone: "쉬운 말로, 비유는 최소로"
+selection_criteria:
+  min_verified_facts: 1
+  require_field_case: false
+  duplicate_tag_threshold: 2
+banned_phrases:
+  - "가 아니라"
+  - "아키텍처"
+  - "파이프라인"
+angle_styles:
+  - core_claim
+  - data_point
+  - practical_implication
+questions_per_pack: 3

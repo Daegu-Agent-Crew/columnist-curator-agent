@@ -1,0 +1,19 @@
+name: columnist_builder
+label: 전속 칼럼니스트 (기본)
+description: 실명·시기·수치가 확인되는 사건만 재료로 쓰고, 첫 문단 각도 3개·질문 3개·반론 1쌍을 장전한다.
+audience: "AI 자동화로 일하는 1인 개발자·기획자"
+tone: "단호하되 과장 없이, 사실 서술"
+selection_criteria:
+  min_verified_facts: 2      # verified 사건이 이보다 적으면 조용히 침묵
+  require_field_case: true   # 실명·시기가 있는 현장 사례가 최소 1건 있어야 함
+  duplicate_tag_threshold: 2 # 기발행 원장과 태그가 이만큼 겹치면 중복으로 판정
+banned_phrases:
+  - "가 아니라"
+  - "혁신적인"
+  - "게임체인저"
+  - "패러다임 전환"
+angle_styles:
+  - measurement_gap
+  - field_case
+  - decision_rule
+questions_per_pack: 3
