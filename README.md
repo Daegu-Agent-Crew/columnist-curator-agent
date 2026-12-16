@@ -25,8 +25,10 @@ pip install -e .           # deepagents, langchain, langgraph, pydantic, pyyaml,
 python -m src.cli replay --scenario all --offline
 
 # ② 자기 API 키로 라이브 실행
-cp .env.example .env       # ANTHROPIC_API_KEY 또는 OPENAI_API_KEY, (선택) CCA_MODEL
+cp .env.example .env       # GOOGLE_API_KEY 또는 ANTHROPIC_API_KEY / OPENAI_API_KEY, (선택) CCA_MODEL
 python -m src.cli replay --scenario all
+#   GOOGLE_API_KEY 만 있으면 기본 모델은 google_genai:gemini-flash-latest.
+#   무료 티어 일일 한도를 넘겼다면 --model google_genai:gemini-3.5-flash 처럼 바꿔 쓴다.
 ```
 
 `--offline`은 LLM 자리에 **같은 도구를 호출하는 결정론적 기준 모델**을 꽂는다.

@@ -175,7 +175,7 @@ def resolve_model_spec(explicit: str | None = None) -> str:
     if os.getenv("OPENAI_API_KEY"):
         return "openai:gpt-5.5"
     if os.getenv("GOOGLE_API_KEY"):
-        return "google_genai:gemini-3-pro"
+        return "google_genai:gemini-flash-latest"
     raise ProviderError(
         "라이브 모드에는 API 키가 필요합니다. .env 에 ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY 중 하나를 넣거나 CCA_MODEL 을 지정하세요. 키 없이 재현하려면 --offline 을 쓰세요."
     )
@@ -190,7 +190,12 @@ def get_provider(offline: bool = False, model_spec: str | None = None) -> Provid
     except ImportError as exc:  # pragma: no cover
         raise ProviderError("langchain 이 설치되지 않았습니다.") from exc
     try:
-        model = init_chat_model(spec)
+        model = init_chat_model(spec, max_retries=1)
+    except TypeError:  # 모델 클래스가 max_retries 를 받지 않는 경우
+        try:
+            model = init_chat_model(spec)
+        except Exception as exc:  # pragma: no cover - 키 오류 등
+            raise ProviderError(f"모델 초기화 실패({spec}): {exc}") from exc
     except Exception as exc:  # pragma: no cover - 키 오류 등
         raise ProviderError(f"모델 초기화 실패({spec}): {exc}") from exc
     return Provider(model=model, name=spec, offline=False)

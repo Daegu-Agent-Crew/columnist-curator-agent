@@ -145,7 +145,7 @@ def cmd_run(args) -> int:
     if event is None:
         console.print(f"이벤트 {args.event_id} 를 data/ 에서 찾지 못했습니다.")
         return 2
-    ctx = Context(root=root, store=store, provider=provider, cfg=cfg, run_id=_run_id("run"))
+    ctx = Context(root=root, store=store, provider=provider, cfg=cfg, run_id=args.run_id or _run_id("run"))
     res = process_event(event, ctx)
     _print_result(res)
     if args.interactive and res.pack:
@@ -219,7 +219,7 @@ def cmd_replay(args) -> int:
         return 2
 
     events = _scenario_events(root, store)
-    ctx = Context(root=root, store=store, provider=provider, cfg=cfg, run_id=_run_id("replay"))
+    ctx = Context(root=root, store=store, provider=provider, cfg=cfg, run_id=args.run_id or _run_id("replay"))
     mode = "offline(reference-model)" if provider.offline else provider.name
     console.print(f"Constitutional Curator · {mode} · preset {cfg.name} ({cfg.label})")
     console.print("")
@@ -293,7 +293,8 @@ def cmd_replay(args) -> int:
         console.print(f"   같은 기사 재판정(새 상태 기준 코드 게이트): {preview}")
         console.print("")
         # 개인화: persona.yaml 1줄 변경
-        lines = _personalization_diff(root, args, s1_pack)
+        # s5 만 단독 실행해도 S1 팩을 디스크에서 찾아 비교 기준으로 쓴다
+        lines = _personalization_diff(root, args, s1_pack or find_pack(root, "EV-1001"))
         console.print("S5d · persona.yaml audience 1줄 변경 후 같은 입력 재실행")
         for line in lines:
             console.print(line)
@@ -485,6 +486,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--preset")
     run.add_argument("--state-dir")
     run.add_argument("--interactive", action="store_true")
+    run.add_argument(
+        "--run-id", help="실행 기록 id 고정(기본: 실행 시각). 여러 건을 같은 runs/<id>.jsonl 에 이어 쓸 때"
+    )
     run.set_defaults(func=cmd_run)
 
     replay = sub.add_parser("replay", help="5대 시나리오 재생")
@@ -492,6 +496,10 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--preset")
     replay.add_argument("--interactive", action="store_true")
     replay.add_argument("--keep-state", action="store_true", help="기존 state 를 초기화하지 않음")
+    replay.add_argument(
+        "--run-id",
+        help="실행 기록 id 고정(기본: 실행 시각). 시나리오를 나눠 돌릴 때 같은 runs/<id>.jsonl 에 이어 쓴다",
+    )
     replay.set_defaults(func=cmd_replay)
 
     ap = sub.add_parser("approve", help="재료 팩 승인(근거 바인딩)")

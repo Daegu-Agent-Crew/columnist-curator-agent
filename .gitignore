@@ -15,3 +15,5 @@ outputs/ready/*
 outputs/approved/*
 !outputs/approved/.gitkeep
 runs/*.jsonl
+# 제출용 라이브 실행 기록은 커밋한다
+!runs/20261216-live.jsonl
