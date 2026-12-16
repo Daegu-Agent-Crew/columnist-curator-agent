@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 import tempfile
@@ -19,7 +20,8 @@ from pathlib import Path
 from rich.console import Console
 
 from .agent.provider import ProviderError, get_provider
-from .approval import ApprovalError, approve, reject, undo
+from .agent.writer import draft_section, live_draft, offline_draft, save_draft
+from .approval import ApprovalError, approve, force_select, reject, undo
 from .config import (
     ConfigError,
     ROOT,
@@ -31,9 +33,28 @@ from .config import (
     set_persona_field,
 )
 from .gates.pre_filter import run_pre_filter
+from .ingest import IngestError, ingest_url, to_event
+from .ingest.core import OFFLINE_CACHE_MISS, append_event, summary as ingest_summary
 from .pack import find_pack
 from .pipeline import Context, EventResult, badge, process_event
 from .preset_wizard import create_preset, edit_preset
+from .rubric import (
+    GENRE_ORDER,
+    RubricError,
+    active_criteria_prompt,
+    effective_weights,
+    evaluate_text,
+    format_report,
+    genre_for_preset,
+    load_config as load_rubric_config,
+    load_state as load_rubric_state,
+    save_state as save_rubric_state,
+    selection_weights,
+    state_for_genre,
+    toggle as rubric_toggle,
+    toggle_fun as rubric_toggle_fun,
+    with_prompt_override,
+)
 from .store import Store, reset as reset_state
 from .tools.workspace_tools import Workspace
 
@@ -332,6 +353,13 @@ def cmd_approve(args) -> int:
         f"({record.get('angle_key')}) · verified {summary.get('verified', 0)} · 반론 {record.get('coverage')}"
     )
     console.print(f"   source_hash {record.get('source_hash')}")
+    # 채택하면 초안까지 — 미니앱 '채택 시 AI 초안 자동 작성'과 같은 동작
+    if not getattr(args, "no_draft", False):
+        pack = find_pack(root, args.event_id)
+        if pack:
+            args.angle = args.angle or 1
+            console.print("   초안 자동 작성 · 루브릭 채점")
+            _run_draft(root, store, pack, args, note=args.note or "")
     return 0
 
 
@@ -360,6 +388,289 @@ def cmd_undo(args) -> int:
         return 2
     console.print(f"되돌림 · {info['event_id']} · seq {info['cancelled']['seq']} {info['cancelled']['kind']} 취소")
     return 0
+
+
+
+# --------------------------------------------------------------- rubric
+def _rubric(root: Path, preset: str | None = None):
+    cfg = load_rubric_config(root)
+    state = load_rubric_state(root, cfg, preset or read_persona(root).get("preset"))
+    return cfg, state
+
+
+def cmd_rubric(args) -> int:
+    root = _root(args)
+    action = args.action or "show"
+    try:
+        cfg, state = _rubric(root, args.preset)
+    except RubricError as exc:
+        console.print(f"루브릭 오류: {exc}")
+        return 2
+
+    if action == "show":
+        console.print(f"루브릭 v{cfg.version} · 통과 기준 {cfg.pass_threshold:.1f}점 · {cfg.source_path}")
+        console.print("장르 프리셋")
+        for key in GENRE_ORDER:
+            g = cfg.genre(key)
+            mark = "*" if key == state.genre else " "
+            weights = ", ".join(f"{k} {v:.2f}" for k, v in g.category_weights.items())
+            console.print(f"{mark} {key:<16} {g.label} · {weights} · 기본 체크 {len(g.default_checked)}/{len(cfg.subcriteria)}")
+            if g.recommended_fun:
+                console.print(f"    추천 재미: {', '.join(g.recommended_fun)}")
+        console.print(f"현재 셋팅 · {state.genre} · 체크 {len(state.checked)}개 · 재미 {', '.join(state.fun_checked) or '없음'}")
+        for cat in cfg.categories:
+            subs = [f"{'☑' if s.id in state.checked else '☐'} {s.name}" for s in cat.subcriteria]
+            console.print(f"   {cat.name}: " + " · ".join(subs))
+        return 0
+
+    if action == "use":
+        if not args.value:
+            console.print(f"장르를 지정하세요: rubric use <{'|'.join(GENRE_ORDER)}>")
+            return 2
+        try:
+            state = state_for_genre(cfg, args.value, keep_fun=state.fun_checked)
+            state.prompt_overrides = dict(state.prompt_overrides or {})
+        except RubricError as exc:
+            console.print(str(exc))
+            return 2
+        path = save_rubric_state(root, state)
+        w = effective_weights(cfg, state)
+        console.print(f"장르 프로파일 · {w['genre_label']} ({state.genre}) · {path.relative_to(root)}")
+        console.print("   대분류 가중치 · " + ", ".join(f"{i['name']} {i['weight']:.2f}" for i in w["categories"].values()))
+        console.print(f"   기본 체크 {len(state.checked)}개 · 재미 {', '.join(state.fun_checked) or '없음'}")
+        return 0
+
+    if action == "toggle":
+        if not args.value:
+            console.print("소항목 id 를 지정하세요: rubric toggle ep_1_concrete_evidence")
+            return 2
+        try:
+            state = rubric_toggle(state, cfg, args.value)
+        except RubricError as exc:
+            console.print(str(exc))
+            return 2
+        save_rubric_state(root, state)
+        w = effective_weights(cfg, state)
+        cat = cfg.category_of(args.value)
+        console.print(f"토글 · {cfg.sub(args.value).name} → {'켜짐' if args.value in state.checked else '꺼짐'}")
+        console.print(f"   {cat.name} 재정규화 · " + ", ".join(f"{k} {v:.3f}" for k, v in w["categories"][cat.id]["subweights"].items()))
+        return 0
+
+    if action == "fun":
+        if not args.value:
+            console.print("재미 항목 id 를 지정하세요: rubric fun fun_humor")
+            return 2
+        try:
+            state = rubric_toggle_fun(state, cfg, args.value)
+        except RubricError as exc:
+            console.print(str(exc))
+            return 2
+        save_rubric_state(root, state)
+        console.print(f"재미 항목 · {', '.join(state.fun_checked) or '없음'} (표준 점수에 합산하지 않음)")
+        return 0
+
+    if action == "prompt":
+        if not args.value:
+            console.print("항목 id 를 지정하세요: rubric prompt cr_1_core_message \"<항목별 프롬프트>\"")
+            return 2
+        text = " ".join(args.brief or []).strip()
+        state = with_prompt_override(state, args.value, text)
+        save_rubric_state(root, state)
+        console.print(f"항목 프롬프트 · {args.value} → {text or '(지움)'}")
+        return 0
+
+    if action == "weights":
+        w = effective_weights(cfg, state)
+        console.print(f"유효 가중치 · {w['genre_label']} (합 {w['weight_sum']:.2f})")
+        for cid, info in w["categories"].items():
+            console.print(f"   {info['name']} {info['weight']:.3f} · " + ", ".join(f"{k} {v:.3f}" for k, v in info["subweights"].items()))
+            if info["excluded"]:
+                console.print(f"      제외: {', '.join(info['excluded'])}")
+        sel = selection_weights(cfg, state)
+        console.print("   선별 축 비중 · " + (", ".join(f"{k} {v:.3f}" for k, v in sel.items()) or "(체크 없음)"))
+        return 0
+
+    if action == "promptout":
+        console.print(active_criteria_prompt(cfg, state))
+        return 0
+
+    if action == "eval":
+        if not args.value:
+            console.print("평가할 초안 파일 경로를 주세요: rubric eval drafts/x.md")
+            return 2
+        path = Path(args.value)
+        if not path.exists():
+            console.print(f"파일이 없습니다: {path}")
+            return 2
+        text = path.read_text(encoding="utf-8")
+        result = evaluate_text(cfg, state, text)
+        console.print(format_report(result))
+        return 0 if result["verdict"] == "PASS" else 1
+
+    if action == "reset":
+        path = root / "state" / "rubric_state.json"
+        if path.exists():
+            path.unlink()
+        console.print(f"루브릭 셋팅 초기화 · 프리셋 기본 장르({genre_for_preset(read_persona(root).get('preset'))})로 돌아감")
+        return 0
+
+    console.print(f"알 수 없는 rubric 명령: {action}")
+    return 2
+
+
+# --------------------------------------------------------------- draft / force
+def _pack_for(root: Path, store: Store, event_id: str, args):
+    pack = find_pack(root, event_id)
+    if pack:
+        return pack
+    ws = Workspace(root, store)
+    event = ws.article(event_id)
+    if event is None:
+        return None
+    try:
+        cfg = load_effective(root, getattr(args, "preset", None))
+        provider = _provider(args, root)
+    except (ConfigError, ProviderError) as exc:
+        console.print(f"설정 오류: {exc}")
+        return None
+    ctx = Context(root=root, store=store, provider=provider, cfg=cfg, run_id=_run_id("draft-prep"))
+    res = process_event(event, ctx)
+    if res.pack is None:
+        console.print(f"{badge(res.verdict)} {event_id} · {res.reason} — 재료 팩이 없습니다. `curator force {event_id}` 로 직접 열 수 있습니다.")
+        return None
+    return find_pack(root, event_id)
+
+
+def _run_draft(root: Path, store: Store, pack: dict, args, note: str = "") -> int:
+    from .agent.schemas import MaterialPack
+
+    try:
+        cfg = load_effective(root, getattr(args, "preset", None))
+        rubric_cfg, state = _rubric(root, getattr(args, "preset", None))
+    except (ConfigError, RubricError) as exc:
+        console.print(f"설정 오류: {exc}")
+        return 2
+    if getattr(args, "genre", None):
+        try:
+            state = state_for_genre(rubric_cfg, args.genre, keep_fun=state.fun_checked)
+        except RubricError as exc:
+            console.print(str(exc))
+            return 2
+    model_pack = MaterialPack.model_validate(pack)
+    note = note or getattr(args, "note", "") or ""
+    angle_id = int(getattr(args, "angle", None) or 1)
+    directive = ""
+    try:
+        from .config import directive_path
+
+        dpath = directive_path(root)
+        directive = dpath.read_text(encoding="utf-8") if dpath.exists() else ""
+    except Exception:
+        directive = ""
+
+    if getattr(args, "offline", False):
+        text, model_name = offline_draft(model_pack, cfg, angle_id), "offline:draft-template"
+    else:
+        provider = _provider(args, root)
+        if provider.offline:
+            text, model_name = offline_draft(model_pack, cfg, angle_id), "offline:draft-template"
+        else:
+            try:
+                text, model_name = live_draft(
+                    model_pack, provider, cfg, rubric_cfg, state,
+                    angle_id=angle_id, note=note, directive=directive,
+                )
+            except Exception as exc:
+                console.print(f"초안 생성 실패: {exc}")
+                return 2
+
+    result = evaluate_text(rubric_cfg, state, text)
+    angle = next((a for a in pack.get("angles") or [] if int(a.get("id", 0)) == angle_id), (pack.get("angles") or [{}])[0])
+    meta = {
+        "title": pack.get("title", ""),
+        "angle_label": f"{angle.get('id')} · {angle.get('title') or angle.get('key')}",
+        "model": model_name,
+    }
+    path = save_draft(root, str(pack.get("event_id")), text, result, meta)
+    console.print(f"초안 · {str(pack.get('event_id'))} · {model_name} · {len(text)}자 · {path.relative_to(root)}")
+    console.print(format_report(result))
+    section = draft_section(model_pack, rubric_cfg, state)
+    console.print(f"   루브릭 셋팅 · {section['genre_label']} · 체크 {len(section['checked_subcriteria'])}개 · 통과 {section['pass_threshold']:.1f}")
+    return 0 if result["verdict"] == "PASS" else 0
+
+
+def cmd_draft(args) -> int:
+    root = _root(args)
+    store = _store(root, args.state_dir)
+    pack = _pack_for(root, store, args.event_id, args)
+    if not pack:
+        return 2
+    return _run_draft(root, store, pack, args)
+
+
+def cmd_force(args) -> int:
+    root = _root(args)
+    store = _store(root, args.state_dir)
+    ws = Workspace(root, store)
+    event = ws.article(args.event_id)
+    if event is None:
+        console.print(f"이벤트 {args.event_id} 를 data/ 에서 찾지 못했습니다.")
+        return 2
+    try:
+        cfg = load_effective(root, args.preset)
+    except ConfigError as exc:
+        console.print(f"설정 오류: {exc}")
+        return 2
+    info = force_select(root, store, event, cfg)
+    pack = info["pack"]
+    console.print(f"임의 선별 · {info['event_id']} · verified {info['verified']}건 · {info['pack_path']}")
+    for angle in pack.angles:
+        console.print(f"   {angle.id}) {angle.title} — {angle.gist}")
+    console.print("   4) 내 한 줄 직접 입력")
+    console.print(f"   a 승인 · `curator approve {info['event_id']} --angle N` · 되돌리기 `curator undo {info['event_id']}`")
+    return 0
+
+
+
+# --------------------------------------------------------------- ingest
+def cmd_ingest(args) -> int:
+    root = _root(args)
+    try:
+        result = ingest_url(
+            root,
+            args.url,
+            offline=args.offline,
+            cookies_path=args.cookies,
+            with_audio=not args.no_audio,
+            stt=args.stt,
+            use_cache=not args.refetch,
+        )
+    except IngestError as exc:
+        console.print(f"수집 오류: {exc}")
+        return 2
+    console.print(f"수집 · {args.url}")
+    console.print(f"   {ingest_summary(result)}")
+    if result.title:
+        console.print(f"   제목 · {result.title[:100]}")
+    if result.body:
+        console.print(f"   본문 · {len(result.body)}자 · 발행일 {result.published_at or '(미상)'}")
+
+    if result.status == OFFLINE_CACHE_MISS or not result.body.strip():
+        console.print("   → 본문을 붙여 넣어 `curator run` 으로 넘기거나, 온라인에서 한 번 수집해 캐시를 만드세요.")
+        return 1 if result.status != "NEEDS_STT" else 0
+
+    tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()] or None
+    event = to_event(result, event_id=args.event_id, tags=tags, request_line=args.request_line or "")
+    if args.json:
+        console.print(json.dumps(event, ensure_ascii=False, indent=2))
+    if args.out:
+        path = append_event(root, event, args.out)
+        console.print(f"   이벤트 · {event['event_id']} · {path.relative_to(root)}")
+        console.print(f"   다음 · `curator run --event-id {event['event_id']} --offline`")
+    else:
+        console.print(f"   이벤트 · {event['event_id']} (저장하지 않음 — --out events_ingested.jsonl 로 저장)")
+    return 0
+
 
 
 def _print_presets(root: Path) -> None:
@@ -481,7 +792,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", help="provider:model (예: anthropic:claude-sonnet-4-6)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run = sub.add_parser("run", help="이벤트 1건 처리")
+    # README 예시처럼 서브커맨드 뒤에 `--offline`·`--model` 을 써도 받는다.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--offline", action="store_true", default=argparse.SUPPRESS,
+                        help="API 키 없이 기준 모델로 실행")
+    common.add_argument("--model", default=argparse.SUPPRESS, help="provider:model")
+
+    run = sub.add_parser("run", help="이벤트 1건 처리", parents=[common])
     run.add_argument("--event-id", required=True)
     run.add_argument("--preset")
     run.add_argument("--state-dir")
@@ -491,7 +808,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.set_defaults(func=cmd_run)
 
-    replay = sub.add_parser("replay", help="5대 시나리오 재생")
+    replay = sub.add_parser("replay", help="5대 시나리오 재생", parents=[common])
     replay.add_argument("--scenario", default="all", help="all | s1 | s2 | s3 | s4 | s5")
     replay.add_argument("--preset")
     replay.add_argument("--interactive", action="store_true")
@@ -502,26 +819,64 @@ def build_parser() -> argparse.ArgumentParser:
     )
     replay.set_defaults(func=cmd_replay)
 
-    ap = sub.add_parser("approve", help="재료 팩 승인(근거 바인딩)")
+    ap = sub.add_parser("approve", help="재료 팩 승인(근거 바인딩)", parents=[common])
     ap.add_argument("event_id")
     ap.add_argument("--angle", type=int, default=1)
     ap.add_argument("--note")
+    ap.add_argument("--no-draft", action="store_true", help="채택 후 초안 자동 작성 건너뛰기")
+    ap.add_argument("--preset")
     ap.add_argument("--state-dir")
     ap.set_defaults(func=cmd_approve)
 
-    rj = sub.add_parser("reject", help="거절(기본 단건, --permanent 는 영구)")
+    rj = sub.add_parser("reject", help="거절(기본 단건, --permanent 는 영구)", parents=[common])
     rj.add_argument("event_id")
     rj.add_argument("--permanent", action="store_true")
     rj.add_argument("--reason")
     rj.add_argument("--state-dir")
     rj.set_defaults(func=cmd_reject)
 
-    un = sub.add_parser("undo", help="마지막 승인/거절 되돌리기")
+    un = sub.add_parser("undo", help="마지막 승인/거절 되돌리기", parents=[common])
     un.add_argument("event_id")
     un.add_argument("--state-dir")
     un.set_defaults(func=cmd_undo)
 
-    preset = sub.add_parser("preset", help="프리셋 목록/선택/보기/생성/수정")
+    ing = sub.add_parser("ingest", help="URL 한 줄 수집 → 표준 이벤트 JSON", parents=[common])
+    ing.add_argument("url")
+    ing.add_argument("--cookies", help="Netscape cookies.txt 경로(로그인 벽 대응)")
+    ing.add_argument("--no-audio", action="store_true", help="YouTube 무자막일 때 오디오 추출 생략")
+    ing.add_argument("--stt", action="store_true", help="무자막 오디오를 Gemini 로 전사해 본문 채우기")
+    ing.add_argument("--refetch", action="store_true", help="캐시를 무시하고 다시 가져오기")
+    ing.add_argument("--out", default="events_ingested.jsonl", help="이벤트를 덧붙일 JSONL 파일(data/)")
+    ing.add_argument("--event-id")
+    ing.add_argument("--tags", help="쉼표로 구분한 태그(기본: 본문 키워드 추정)")
+    ing.add_argument("--request-line", default="")
+    ing.add_argument("--json", action="store_true", help="이벤트 JSON 출력")
+    ing.set_defaults(func=cmd_ingest)
+
+    rb = sub.add_parser("rubric", help="통합 글 평가 루브릭 셋팅(장르·체크박스·항목 프롬프트)", parents=[common])
+    rb.add_argument("action", nargs="?", default="show",
+                    choices=["show", "use", "toggle", "fun", "prompt", "weights", "promptout", "eval", "reset"])
+    rb.add_argument("value", nargs="?", help="장르 키 / 소항목 id / 재미 항목 id / 파일 경로")
+    rb.add_argument("brief", nargs="*", help="항목별 프롬프트 문장 (prompt)")
+    rb.add_argument("--preset")
+    rb.set_defaults(func=cmd_rubric)
+
+    dr = sub.add_parser("draft", help="재료 팩으로 초안 작성 + 루브릭 채점", parents=[common])
+    dr.add_argument("event_id")
+    dr.add_argument("--angle", type=int, default=1)
+    dr.add_argument("--note", default="")
+    dr.add_argument("--genre", choices=list(GENRE_ORDER), help="이번 초안에만 적용할 장르")
+    dr.add_argument("--preset")
+    dr.add_argument("--state-dir")
+    dr.set_defaults(func=cmd_draft)
+
+    fc = sub.add_parser("force", help="침묵(SILENT) 글에 임의 선별 — 각도·질문 직접 열기", parents=[common])
+    fc.add_argument("event_id")
+    fc.add_argument("--preset")
+    fc.add_argument("--state-dir")
+    fc.set_defaults(func=cmd_force)
+
+    preset = sub.add_parser("preset", help="프리셋 목록/선택/보기/생성/수정", parents=[common])
     preset.add_argument("action", nargs="?", default="list", choices=["list", "use", "show", "create", "edit", "chat"])
     preset.add_argument("name", nargs="?", help="프리셋 이름 (use/show/edit)")
     preset.add_argument("brief", nargs="*", help="한 줄 요청 (create/edit/chat)")

@@ -9,6 +9,8 @@
 | `published_ledger.jsonl` | 기발행 칼럼·선문답 원장. 중복 판정의 기준 |
 | `events_sample.jsonl` | S1~S4 입력 이벤트 |
 | `events_reject_followup.jsonl` | S5 거절 후 재유입 검증 입력 |
+| `events_ingested.jsonl` | `ingest` 로 URL 에서 수집한 이벤트(없으면 무시, git 제외) |
+| `ingest_cache/<key>.json` | 수집 원본 캐시 — `--offline` 재현의 근거(git 제외) |
 
 ## 이벤트 필드
 
@@ -36,3 +38,20 @@
 오프라인 기준 모델(rule-based reference model)은 같은 판단을 결정론적으로 재현하기 위해 이 표기를 사용합니다.
 
 `synthetic: true`는 실제 사건이 아니라 재현용으로 만든 예시입니다(현재 S3, EV-9001).
+
+## 수집(ingest) 이벤트의 추가 필드
+
+URL 로 수집한 이벤트에는 아래 메타가 함께 붙습니다. 판정 로그만 봐도 "어떻게 가져온 글인지"가 남습니다.
+
+| 필드 | 값 |
+|---|---|
+| `fetch_status` | `OK` · `FETCH_BLOCKED` · `FETCH_FAILED` · `NEEDS_STT` · `OFFLINE_CACHE_MISS` |
+| `fetch_method` | `html_meta` · `github_api_repo` · `github_api_issue` · `embedded_json` · `youtube_manual_captions` · `youtube_auto_captions` · `youtube_audio_stt(...)` · `cache` 등 |
+| `complete` | 본문이 잘리지 않았는가(Threads "더 보기", 짧은 본문 등은 `false`) |
+| `fetched_at` | 수집 시각(ISO) |
+| `fetch_from_cache` | 캐시에서 읽었는가 |
+| `fetch_media` | `web` · `github` · `threads` · `youtube` |
+| `fetch_note` | 실패·잘림 사유(사람이 읽는 한 줄) |
+
+캐시 파일(`ingest_cache/<sha1(url)[:16]>.json`)에는 같은 내용 + `cached_at` 이 들어 있습니다.
+한 번 수집한 URL 은 `--offline` 에서 네트워크를 쓰지 않고 이 파일만 읽습니다.

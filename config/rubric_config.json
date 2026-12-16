@@ -1,0 +1,303 @@
+{
+  "version": "2.0.0-calibrated",
+  "pass_threshold": 89.0,
+  "scoring_policy": {
+    "standard_scale": "0-100",
+    "pass_rule": "standard_total_score >= 89.0",
+    "fun_criteria_isolation": "선택형 재미 항목은 standard_total_score에 합산하지 않고 separate_scores로 별도 출력한다. (단, 사용자가 명시적으로 가중 합산을 켠 경우에만 bonus_weight 적용)",
+    "weight_normalization": "체크 해제된 소항목이 있으면 같은 대분류 내 활성 소항목의 가중치를 합이 1.0이 되도록 자동 재정규화한다."
+  },
+  "genre_presets": {
+    "report": {
+      "label": "비즈니스·기술 보고서",
+      "category_weights": {
+        "clarity_readability": 0.25,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.3,
+        "audience_conciseness": 0.2
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "cr_3_vocabulary_precision",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ls_3_scannability",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": []
+    },
+    "blog": {
+      "label": "정보성·테크 블로그",
+      "category_weights": {
+        "clarity_readability": 0.25,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.25,
+        "audience_conciseness": 0.25
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ls_3_scannability",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_storytelling_hook",
+        "fun_humor"
+      ]
+    },
+    "essay": {
+      "label": "에세이·칼럼",
+      "category_weights": {
+        "clarity_readability": 0.3,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.2,
+        "audience_conciseness": 0.25
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "cr_3_vocabulary_precision",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_storytelling_hook"
+      ]
+    },
+    "marketing_copy": {
+      "label": "마케팅 카피·랜딩 페이지",
+      "category_weights": {
+        "clarity_readability": 0.3,
+        "logical_structure": 0.15,
+        "evidence_persuasiveness": 0.25,
+        "audience_conciseness": 0.3
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "ls_1_macro_outline",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_drip_punchline",
+        "fun_storytelling_hook"
+      ]
+    }
+  },
+  "standard_categories": [
+    {
+      "id": "clarity_readability",
+      "name": "1. 전달력과 가독성",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "cr_1_core_message",
+          "name": "핵심 메시지 선명도",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "글의 핵심 주장이나 결론이 첫 문단 또는 제목에서 모호함 없이 분명하게 드러나는가",
+          "anchors": {
+            "90_100": "글의 목적과 결론이 5초 안에 파악되며 초점이 흔들리지 않음",
+            "70_88": "주제는 파악되나 핵심 메시지가 본문 중간에 묻혀 있음",
+            "0_69": "무엇을 말하려는 글인지 불분명하거나 주제가 분산됨"
+          }
+        },
+        {
+          "id": "cr_2_sentence_rhythm",
+          "name": "문장 호흡과 가독성",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "문장 길이가 적정(평균 25~75자)하며 비문, 과도한 수동태·이중피동 없이 매끄럽게 읽히는가",
+          "anchors": {
+            "90_100": "단문과 중문이 조화롭고 한 번에 막힘없이 읽힘",
+            "70_88": "일부 만연체(80자 이상) 또는 어색한 번역투가 섞여 있음",
+            "0_69": "주어-서술어 호응 오류나 지나친 장문으로 재독이 필요함"
+          }
+        },
+        {
+          "id": "cr_3_vocabulary_precision",
+          "name": "어휘 정확성 및 모호어 배제",
+          "weight_in_category": 0.3,
+          "default_checked": true,
+          "description": "모호한 추측성 어휘('어쩌면', '사실상', '약간' 등)를 남발하지 않고 정확한 단어를 쓰는가",
+          "anchors": {
+            "90_100": "정확한 개념어를 사용하며 불필요한 추측성 완충어가 없음",
+            "70_88": "대체로 정확하나 모호한 부사나 추상적 표현이 2~3회 등장",
+            "0_69": "모호한 표현이 과다해 글의 신뢰도와 선명도를 떨어뜨림"
+          }
+        }
+      ]
+    },
+    {
+      "id": "logical_structure",
+      "name": "2. 논리적 구조와 흐름",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ls_1_macro_outline",
+          "name": "거시적 골격 완성도",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "장르에 맞는 도입-전개-결론 또는 문제-원인-해결의 뼈대가 갖추어져 있는가",
+          "anchors": {
+            "90_100": "도입·전개·마무리의 역할 분담이 명확하고 균형이 잡힘",
+            "70_88": "흐름은 있으나 결론이 약하거나 도입부가 장황함",
+            "0_69": "구조 없이 생각나는 대로 나열되어 있음"
+          }
+        },
+        {
+          "id": "ls_2_paragraph_cohesion",
+          "name": "문단 응집력과 전환 연결성",
+          "weight_in_category": 0.3,
+          "default_checked": true,
+          "description": "한 문단이 하나의 소주제를 다루며 문단 간 인과·대조·추가 전환이 자연스러운가",
+          "anchors": {
+            "90_100": "문단 구분이 정확하고 전환어·지시어로 매끄럽게 이어짐",
+            "70_88": "문단은 나뉘어 있으나 전환이 다소 급작스러움",
+            "0_69": "단락 구분이 없거나 한 문단에 여러 주제가 뒤섞임"
+          }
+        },
+        {
+          "id": "ls_3_scannability",
+          "name": "시각적 구조화 (스캔 가능성)",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "소제목, 번호·글머리 목록, 핵심어 강조 등을 통해 빠르게 훑어볼 수 있는가",
+          "anchors": {
+            "90_100": "소제목과 목록이 적재적소에 배치되어 핵심이 한눈에 들어옴",
+            "70_88": "문단은 나뉘었으나 나열 항목이 줄글로 뭉쳐 있음",
+            "0_69": "벽돌 텍스트(Wall of text)로 정보 탐색이 어려움"
+          }
+        }
+      ]
+    },
+    {
+      "id": "evidence_persuasiveness",
+      "name": "3. 근거와 설득력",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ep_1_concrete_evidence",
+          "name": "구체적 수치·사례·출처 제시",
+          "weight_in_category": 0.55,
+          "default_checked": true,
+          "cap_rule": "비에세이 장르에서 수치·사례·검증 가능한 근거가 전혀 없으면 최대 70점 상한 적용",
+          "description": "주장을 뒷받침하는 정량 수치, 구체적 사례, 비교 데이터 또는 출처가 제시되었는가",
+          "anchors": {
+            "90_100": "검증 가능한 수치·사례·비교 기준이 구체적으로 제시됨",
+            "70_88": "사례나 근거가 언급되었으나 일반론 수준에 머무름",
+            "0_69": "구체적 근거 없이 주장과 감상만 반복됨 (최대 70점)"
+          }
+        },
+        {
+          "id": "ep_2_claim_grounding",
+          "name": "논리적 정합성과 비약 방지",
+          "weight_in_category": 0.45,
+          "default_checked": true,
+          "description": "제시된 근거가 결론을 타당하게 지지하며 과장·비약·모순이 없는가",
+          "anchors": {
+            "90_100": "근거에서 결론으로 이어지는 인과관계가 빈틈없음",
+            "70_88": "전반적으로 타당하나 일부 단정적 표현이 근거 범위를 넘어섬",
+            "0_69": "근거와 결론이 어긋나거나 과장된 홍보성 단정만 있음"
+          }
+        }
+      ]
+    },
+    {
+      "id": "audience_conciseness",
+      "name": "4. 독자 적합성과 간결성",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ac_1_tone_consistency",
+          "name": "대상 독자 맞춤 어조 및 문체 일관성",
+          "weight_in_category": 0.45,
+          "default_checked": true,
+          "description": "목적과 독자층에 어울리는 어조를 유지하며 경어체/평서체 혼용이 없는가",
+          "anchors": {
+            "90_100": "독자 눈높이에 딱 맞는 어휘와 일관된 종결 어미를 유지함",
+            "70_88": "어조는 적절하나 어미가 간혹 혼용되거나 용어 난이도가 들쭉날쭉함",
+            "0_69": "공식 문서에 반말/경어체가 뒤섞이거나 대상 독자를 무시한 어조"
+          }
+        },
+        {
+          "id": "ac_2_density_no_fluff",
+          "name": "간결성과 정보 밀도",
+          "weight_in_category": 0.55,
+          "default_checked": true,
+          "description": "동어반복, 장황한 인사말, 의미 없는 미사여구 없이 문장 밀도가 높은가",
+          "anchors": {
+            "90_100": "모든 문장이 새로운 정보를 전달하며 군더더기가 없음",
+            "70_88": "유사한 의미의 문장이 1~2회 반복되거나 수식어가 다소 많음",
+            "0_69": "동어반복과 과장된 수식어('진짜 엄청 매우')가 전체의 상당 부분을 차지함"
+          }
+        }
+      ]
+    }
+  ],
+  "fun_criteria": [
+    {
+      "id": "fun_humor",
+      "name": "유머 감각",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "맥락을 해치지 않으면서 독자의 미소를 유발하는 재치 있는 비유나 유머가 살아있는가",
+      "anchors": {
+        "90_100": "주제와 절묘하게 어우러지는 위트로 글의 재미와 기억력을 크게 높임",
+        "60_89": "가벼운 유머 시도가 보이며 분위기가 부드러움",
+        "0_59": "유머 요소가 없거나 억지스러워 흐름을 방해함"
+      }
+    },
+    {
+      "id": "fun_gyeongsang_dialect",
+      "name": "경상도 사투리 구사력",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "경상도 방언 특유의 종결어미(-데이, -노, -가, -아이가, -기라)와 어휘(단디, 억수로, 마, 카노) 및 억양 리듬이 억지스럽지 않고 자연스러운가",
+      "anchors": {
+        "90_100": "어휘·어미·문맥이 실제 화자처럼 자연스럽고 생동감이 넘침",
+        "60_89": "사투리 키워드는 들어가 있으나 일부 표준어 어미와 어색하게 충돌함",
+        "0_59": "사투리 요소가 거의 없거나 고정관념적 흉내에 그침"
+      }
+    },
+    {
+      "id": "fun_drip_punchline",
+      "name": "드립력·펀치라인",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "기발한 반전, 밈/비유 활용, 읽고 나서 뇌리에 남는 한 방(펀치라인)이 있는가",
+      "anchors": {
+        "90_100": "공유하고 싶을 만큼 날카롭고 기억에 남는 펀치라인이 존재함",
+        "60_89": "무난한 비유는 있으나 강렬한 한 방은 부족함",
+        "0_59": "평범하고 예측 가능한 서술만 이어짐"
+      }
+    },
+    {
+      "id": "fun_storytelling_hook",
+      "name": "첫 문장 후킹력",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "첫 1~2문장만으로 독자의 호기심을 자극해 다음 문단을 읽게 만드는 흡인력이 있는가",
+      "anchors": {
+        "90_100": "질문·충격적 수치·생생한 장면으로 초반 3초 몰입을 완벽히 이끌어냄",
+        "60_89": "무난하게 시작하지만 스크롤을 멈추게 하는 힘은 보통 수준",
+        "0_59": "상투적인 인사나 배경 설명으로 지루하게 시작함"
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@ class Workspace:
 
     def events(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        for name in ("events_sample.jsonl", "events_reject_followup.jsonl"):
+        for name in ("events_sample.jsonl", "events_reject_followup.jsonl", "events_ingested.jsonl"):
             rows.extend(self._read_jsonl(name))
         return rows
 

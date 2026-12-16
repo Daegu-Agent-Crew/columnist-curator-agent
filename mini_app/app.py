@@ -1,0 +1,3076 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Constitutional Curator — 전속 칼럼니스트 데스크 (단독 실행 미니앱 백엔드).
+
+Python 표준 라이브러리 + Flask + requests 만 사용한다.
+- 시드 데이터: /workspace/columnist-curator-agent 의 기존 자산을 첫 실행 때 읽어 SQLite(DATA_DIR)에 적재
+- 그 뒤의 판정(approve/reject/undo), 새 분석, 프리셋 수정은 모두 DATA_DIR 안에만 저장
+- Gemini 키: 요청 헤더/본문(X-Gemini-Key / gemini_key) 또는 환경변수 GOOGLE_API_KEY.
+  서버 디스크나 응답에 키를 저장/노출하지 않는다.
+"""
+from __future__ import annotations
+
+import functools
+import glob
+import hashlib
+import math
+import html as html_lib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+import requests
+from flask import Flask, jsonify, request
+
+try:  # Flask 2.3+
+    app = Flask(__name__)
+    app.json.ensure_ascii = False
+except Exception:  # pragma: no cover
+    app = Flask(__name__)
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# 저장소 안(mini_app/)에서 돌리면 저장소 루트를, 단독 설치면 /workspace 의 저장소를 본다.
+_REPO_GUESS = os.path.dirname(_HERE)
+AGENT_ROOT = os.environ.get("COLUMNIST_AGENT_ROOT") or (
+    _REPO_GUESS if os.path.isdir(os.path.join(_REPO_GUESS, "data")) else "/workspace/columnist-curator-agent"
+)
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(_HERE, "data")
+DB_PATH = os.path.join(DATA_DIR, "state.db")
+
+KST = timezone(timedelta(hours=9))
+GEMINI_MODEL = "gemini-flash-lite-latest"
+# 2026-12-17 실측(응답 속도·429/503 빈도·한국어 칼럼 JSON/초안 품질)으로 정한 순서.
+# 실측은 프롬프트 크기에 따라 달라진다(같은 모델도 3~8초). 긴 선별 프롬프트(7KB) 실측:
+#   1) gemini-3.1-flash-lite    : 선별 3.0~7.0초 · 초안 7.8초. 유일하게 모든 회차 성공, 가장 빠른 축
+#   2) gemini-3-flash-preview   : 선별 4.8~8.0초 · 초안 6.0초. 문장 품질 가장 좋음
+#   3) gemini-flash-lite-latest : 선별 7.6초 · 초안 8.5초. 짧은 프롬프트에서는 2초대지만 긴 프롬프트에서 느림
+#   4) gemini-flash-latest      : 최신 별칭(=gemini-3.8-flash). 무료 티어 일일 20건이 차면 429
+#   3.5-flash·3.6-flash 는 실측에서 타임아웃/503, pro 계열은 무료 티어 한도 0 이라 넣지 않았다.
+# (모델, generationConfig 추가값, 시도당 상한 초)
+GEMINI_CHAIN = [
+    ("gemini-3.1-flash-lite", {"thinkingConfig": {"thinkingBudget": 0}}, 7.0),
+    ("gemini-3-flash-preview", {"thinkingConfig": {"thinkingBudget": 0}}, 6.0),
+    ("gemini-flash-lite-latest", {}, 5.0),
+    ("gemini-flash-latest", {}, 4.0),
+]
+PROMOTION_THRESHOLD = 2
+
+ANGLE_STYLES = {
+    "measurement_gap": "체감과 측정이 어긋난 지점",
+    "field_case": "실명·시기로 확인되는 현장 사례",
+    "decision_rule": "판단 기준을 어디에 둘 것인가",
+    "timeline_context": "사건 전후 시간선",
+    "practical_implication": "내 업무에 미칠 영향",
+    "counter_view": "가장 강한 반대편 논거",
+    "core_claim": "가장 날카로운 한 문장",
+    "data_point": "숫자 하나로 여는 문장",
+    "risk_framing": "위험이 현실화되는 조건",
+}
+
+COVERAGE_LABEL = {"engaged": "다룸", "dodged": "회피", "missing": "빠뜨림"}
+
+
+# ---------------------------------------------------------------------------
+# 공통 유틸
+# ---------------------------------------------------------------------------
+
+def now_iso() -> str:
+    return datetime.now(KST).isoformat(timespec="seconds")
+
+
+def today_str() -> str:
+    return datetime.now(KST).strftime("%Y-%m-%d")
+
+
+def read_jsonl(path: str) -> list[dict]:
+    rows: list[dict] = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except Exception:
+                    continue
+    return rows
+
+
+def read_json(path: str, default=None):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+# ---------------------------------------------------------------------------
+# 아주 작은 YAML 부분집합 파서 (프리셋 파일용, PyYAML 없이)
+# ---------------------------------------------------------------------------
+
+def _strip_comment(line: str) -> str:
+    out: list[str] = []
+    quote = None
+    for ch in line:
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+        else:
+            if ch in "\"'":
+                quote = ch
+                out.append(ch)
+            elif ch == "#":
+                break
+            else:
+                out.append(ch)
+    return "".join(out).rstrip()
+
+
+def _parse_scalar(value: str):
+    v = value.strip()
+    if v == "" or v.lower() in ("null", "~"):
+        return None
+    if (len(v) >= 2) and ((v[0] == v[-1] == '"') or (v[0] == v[-1] == "'")):
+        return v[1:-1]
+    if v.lower() in ("true", "yes"):
+        return True
+    if v.lower() in ("false", "no"):
+        return False
+    if re.fullmatch(r"-?\d+", v):
+        return int(v)
+    if v.startswith("[") and v.endswith("]"):
+        inner = v[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_scalar(x) for x in inner.split(",")]
+    return v
+
+
+def parse_yaml_subset(text: str) -> dict:
+    data: dict = {}
+    current = None
+    for raw in text.splitlines():
+        line = _strip_comment(raw)
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        s = line.strip()
+        if indent == 0:
+            key, _, val = s.partition(":")
+            key = key.strip()
+            val = val.strip()
+            if val == "":
+                data[key] = None  # child lines will decide dict/list
+                current = key
+            else:
+                data[key] = _parse_scalar(val)
+                current = None
+        else:
+            if current is None:
+                continue
+            if s.startswith("- "):
+                if not isinstance(data.get(current), list):
+                    data[current] = []
+                data[current].append(_parse_scalar(s[2:].strip()))
+            else:
+                if not isinstance(data.get(current), dict):
+                    data[current] = {}
+                key, _, val = s.partition(":")
+                data[current][key.strip()] = _parse_scalar(val.strip())
+    return data
+
+
+# ---------------------------------------------------------------------------
+# SQLite KV 저장소
+# ---------------------------------------------------------------------------
+
+def _kv_get(conn: sqlite3.Connection, key: str, default=None):
+    row = conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+    if not row:
+        return default
+    try:
+        return json.loads(row[0])
+    except Exception:
+        return default
+
+
+def _kv_set(conn: sqlite3.Connection, key: str, value) -> None:
+    conn.execute(
+        "INSERT INTO kv(key, value) VALUES(?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, json.dumps(value, ensure_ascii=False)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 코드 하드 게이트 (linter + pre_filter 이식)
+# ---------------------------------------------------------------------------
+
+YEAR_RE = re.compile(r"(?:19|20)\d{2}\s*(?:년|년도)?")
+FIGURE_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:%|퍼센트|명|건|개|배|달러|원|시간|년|개월|주|회|쪽|점|만|억|분)"
+)
+ORG_RE = re.compile(
+    r"(?:[A-Z][A-Za-z]{1,20}(?:\s+[A-Z][A-Za-z]{1,20})?"
+    r"|법원|대학|연구소|연구진|위원회|센터|재단|퓨 리서치|Inc\.?|Ltd\.?|Lab\.?)"
+)
+QUOTE_RE = re.compile(r"[\"'“”‘’《》]([^\"'“”‘’《》]{6,140})[\"'“”‘’《》]")
+CONTRAST_RE = re.compile(r"(?:이|가|은|는|을|를|도)?\s*아니라")
+SENTENCE_RE = re.compile(r"[^.!?。\n]+[.!?。]?")
+
+CLICHE_KEYWORDS = [
+    "코닥", "노키아", "스티브 잡스", "타이타닉", "블록버스터", "피터 드러커", "제2의 아마존",
+]
+HYPE_ADJECTIVES = [
+    "혁신적인", "압도적", "게임체인저", "전례 없는", "미증유", "엄청난",
+    "놀라운", "파괴적", "충격적인", "대격변",
+]
+
+# 글이 어떤 주제(태그)를 다루는지 대략 추정하는 어휘 사전 — 기발행 원장 중복 게이트용
+TAG_HINTS = {
+    "ai_control": ["통제", "프롬프트", "보상 해킹", "감시"],
+    "structure": ["구조적 통제", "구조", "잠금장치", "잠금", "손실 상한", "격리"],
+    "agent_safety": ["안전 연구", "안전"],
+    "agent_productivity": ["생산성", "작업 시간", "완료 시간", "개발자", "METR"],
+    "developer_tools": ["Cursor", "Claude", "코딩 도구", "AI 도구"],
+    "measurement": ["측정", "RCT", "대조 실험", "실험"],
+    "ai_evolution": ["진화", "예측하지 못한"],
+    "prediction": ["예측"],
+    "labor_order": ["노동", "대체"],
+    "ai_fear": ["두려움", "불안"],
+    "jobs": ["일자리"],
+    "public_opinion": ["여론", "조사"],
+    "patent": ["특허"],
+    "camera_button": ["카메라 버튼", "셔터"],
+    "privacy": ["프라이버시", "개인정보"],
+}
+
+
+def _dedup(values: list[str]) -> list[str]:
+    seen: list[str] = []
+    for value in values:
+        value = value.strip()
+        if value and value not in seen:
+            seen.append(value)
+    return seen
+
+
+def lint_text(text: str, banned_phrases: list[str] | None = None) -> dict:
+    banned_phrases = banned_phrases or []
+    years = _dedup([m.group(0).strip() for m in YEAR_RE.finditer(text)])
+    figures = _dedup([m.group(0).strip() for m in FIGURE_RE.finditer(text)])
+    orgs = _dedup([m.group(0).strip() for m in ORG_RE.finditer(text)])
+    quotes = _dedup([m.group(1).strip() for m in QUOTE_RE.finditer(text)])
+    cliche_hits = [w for w in CLICHE_KEYWORDS if w in text]
+    hype_hits = [w for w in HYPE_ADJECTIVES if w in text]
+    banned_hits = [p for p in banned_phrases if p and p != "가 아니라" and p in text]
+    contrast_count = len(CONTRAST_RE.findall(text))
+    sentences = [s for s in SENTENCE_RE.findall(text) if s.strip()]
+    evidence_strength = sum(1 for g in (years, figures, orgs) if g)
+    return {
+        "years": years,
+        "figures": figures,
+        "orgs": orgs,
+        "quotes": quotes,
+        "cliche_hits": cliche_hits,
+        "hype_hits": hype_hits,
+        "banned_hits": banned_hits,
+        "contrast_count": contrast_count,
+        "sentence_count": len(sentences),
+        "has_evidence": bool(figures) and bool(years or orgs),
+        "evidence_strength": evidence_strength,
+    }
+
+
+def lint_summary(rep: dict) -> dict:
+    return {
+        "years": len(rep["years"]),
+        "figures": len(rep["figures"]),
+        "orgs": len(rep["orgs"]),
+        "cliche_hits": rep["cliche_hits"],
+        "hype_hits": rep["hype_hits"],
+        "banned_hits": rep["banned_hits"],
+        "contrast_count": rep["contrast_count"],
+        "evidence_strength": rep["evidence_strength"],
+        "has_evidence": rep["has_evidence"],
+    }
+
+
+def content_hash(event: dict) -> str:
+    raw = f"{event.get('title', '')}\n{event.get('body', '')}".strip()
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def derive_tags(text: str) -> list[str]:
+    tags = []
+    for tag, hints in TAG_HINTS.items():
+        if any(h in text for h in hints):
+            tags.append(tag)
+    return tags
+
+
+def _norm_title(s: str) -> str:
+    return re.sub(r"[^0-9a-z가-힣]+", "", (s or "").lower())
+
+
+# ---------------------------------------------------------------------------
+# 상태 계산 (append-only history -> snapshot)
+# ---------------------------------------------------------------------------
+
+def compute_snapshot(history: list[dict]) -> dict:
+    cancelled = {int(r.get("target_seq", -1)) for r in history if r.get("kind") == "undo"}
+    approvals: dict[str, dict] = {}
+    temp_rejected: dict[str, dict] = {}
+    rejects_by_angle: dict[str, list[dict]] = {}
+    forced: dict[str, dict] = {}
+    undoable: dict[str, dict] = {}
+
+    for rec in history:
+        seq = int(rec.get("seq", -1))
+        if seq in cancelled:
+            continue
+        kind = rec.get("kind")
+        eid = str(rec.get("event_id") or "")
+        if kind == "approve":
+            approvals[eid] = {
+                "status": "APPROVED",
+                "event_id": eid,
+                "pack_id": rec.get("pack_id"),
+                "angle_id": rec.get("angle_id"),
+                "angle_key": rec.get("angle_key"),
+                "source_hash": rec.get("source_hash"),
+                "claim_summary": rec.get("claim_summary", {}),
+                "coverage": rec.get("coverage"),
+                "pack_path": rec.get("pack_path"),
+                "note": rec.get("note", ""),
+                "at": rec.get("at"),
+                "seq": rec.get("seq"),
+            }
+            undoable[eid] = rec
+        elif kind == "invalidate":
+            target = approvals.get(eid)
+            if target:
+                target["status"] = "INVALIDATED"
+                target["invalidated_by"] = rec.get("by_event")
+                target["invalidated_at"] = rec.get("at")
+                target["diff"] = rec.get("diff", [])
+                target["reason"] = rec.get("reason", "")
+        elif kind == "force_adopt":
+            forced[eid] = {
+                "event_id": eid,
+                "at": rec.get("at"),
+                "from_verdict": rec.get("from_verdict", ""),
+                "reason": rec.get("reason", "임의 선별"),
+                "enrich": rec.get("enrich", ""),
+                "seq": rec.get("seq"),
+            }
+            undoable[eid] = rec
+        elif kind == "reject":
+            angle_key = str(rec.get("angle_key") or "unknown")
+            rejects_by_angle.setdefault(angle_key, []).append(rec)
+            undoable[eid] = rec
+            if not rec.get("permanent"):
+                temp_rejected[eid] = {
+                    "event_id": eid,
+                    "angle_key": angle_key,
+                    "reason": rec.get("reason", ""),
+                    "at": rec.get("at"),
+                    "seq": rec.get("seq"),
+                }
+
+    rejected_angles: dict[str, dict] = {}
+    for angle_key, recs in rejects_by_angle.items():
+        permanent = any(r.get("permanent") for r in recs)
+        if permanent or len(recs) >= PROMOTION_THRESHOLD:
+            rejected_angles[angle_key] = {
+                "angle_key": angle_key,
+                "count": len(recs),
+                "permanent": permanent,
+                "events": [str(r.get("event_id")) for r in recs],
+                "reasons": [r.get("reason", "") for r in recs if r.get("reason")],
+                "promoted_at": recs[-1].get("at"),
+            }
+    for angle_key in rejected_angles:
+        temp_rejected = {k: v for k, v in temp_rejected.items() if v.get("angle_key") != angle_key}
+
+    return {
+        "approvals": approvals,
+        "temp_rejected": temp_rejected,
+        "rejected_angles": rejected_angles,
+        "forced": forced,
+        "undoable": undoable,
+        "history_len": len(history),
+    }
+
+
+def snapshot_brief(snap: dict) -> dict:
+    return {
+        "approved": sorted(k for k, v in snap["approvals"].items() if v.get("status") == "APPROVED"),
+        "invalidated": sorted(k for k, v in snap["approvals"].items() if v.get("status") == "INVALIDATED"),
+        "temp_rejected": sorted(snap["temp_rejected"].keys()),
+        "forced": sorted(snap.get("forced", {}).keys()),
+        "rejected_angles": snap["rejected_angles"],
+    }
+
+
+def directive_text(rejected_angles: dict) -> str:
+    if not rejected_angles:
+        return "_아직 학습된 규칙이 없습니다._"
+    lines = ["영구 제외 각도 (같은 각도의 유입은 조용히 침묵, NEAR_MISS 로그만 남김):"]
+    for key, info in sorted(rejected_angles.items()):
+        tail = f": {info['reasons'][-1]}" if info.get("reasons") else ""
+        lines.append(f"- `{key}` — {info['count']}회 거절 ({', '.join(info['events'])}){tail}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 프리셋 / 유효 설정
+# ---------------------------------------------------------------------------
+
+def effective_config(presets: dict, persona: dict, preset_name: str | None = None) -> dict:
+    name = preset_name or persona.get("preset") or next(iter(presets), "columnist_builder")
+    base = dict(presets.get(name) or {})
+    sel = dict(base.get("selection_criteria") or {})
+    overrides = persona.get("overrides") or {}
+    audience = overrides.get("audience") or base.get("audience", "")
+    tone = overrides.get("tone") or base.get("tone", "")
+    min_facts = overrides.get("min_verified_facts")
+    if min_facts is None:
+        min_facts = int(sel.get("min_verified_facts", 1))
+    require_case = overrides.get("require_field_case")
+    if require_case is None:
+        require_case = bool(sel.get("require_field_case", False))
+    dup_threshold = int(sel.get("duplicate_tag_threshold", 2))
+    banned = list(base.get("banned_phrases") or [])
+    for p in persona.get("banned_phrases_extra") or []:
+        if p not in banned:
+            banned.append(p)
+    styles = list(overrides.get("angle_styles") or base.get("angle_styles") or ["core_claim"])
+    styles = [s for s in styles if s in ANGLE_STYLES] or ["core_claim"]
+    return {
+        "name": base.get("name", name),
+        "label": base.get("label", name),
+        "description": base.get("description", ""),
+        "audience": audience,
+        "tone": tone,
+        "selection_criteria": {
+            "min_verified_facts": int(min_facts),
+            "require_field_case": bool(require_case),
+            "duplicate_tag_threshold": dup_threshold,
+        },
+        "banned_phrases": banned,
+        "angle_styles": styles,
+        "questions_per_pack": int(base.get("questions_per_pack", 3)),
+        "rejected_keywords": list(persona.get("rejected_keywords") or []),
+    }
+
+
+AUDIENCE_MAP = [
+    ("비전공", "AI를 처음 접하는 비전공 실무자"),
+    ("입문", "AI를 처음 접하는 비전공 실무자"),
+    ("개발자", "현업 개발자"),
+    ("엔지니어", "현업 개발자"),
+    ("기획", "서비스 기획자"),
+    ("투자", "기술 투자자"),
+    ("임원", "의사결정권자"),
+    ("경영", "의사결정권자"),
+    ("뉴스레터", "기술 뉴스레터 구독자"),
+    ("학생", "대학생"),
+    ("연구", "연구자"),
+]
+
+TONE_MAP = [
+    ("과장 빼", "과장 없이 사실만"),
+    ("과장 없", "과장 없이 사실만"),
+    ("쉽게", "쉬운 말로"),
+    ("짧게", "짧고 건조하게"),
+    ("단호", "단호하게 한 문장으로"),
+    ("차분", "차분한 브리핑"),
+    ("유머", "가벼운 유머를 섞어서"),
+    ("담백", "담백하게"),
+]
+
+ANGLE_KEYWORDS = [
+    (("실패담", "실패 사례", "현장"), "field_case"),
+    (("수치", "숫자", "데이터"), "data_point"),
+    (("반론", "반대"), "counter_view"),
+    (("타임라인", "흐름", "시간선"), "timeline_context"),
+    (("실무", "적용", "업무"), "practical_implication"),
+    (("쉽게", "입문", "비전공"), "core_claim"),
+    (("위험", "사고"), "risk_framing"),
+    (("측정", "격차", "괴리"), "measurement_gap"),
+    (("기준", "결정", "규칙"), "decision_rule"),
+]
+
+HYPE_BANS = ["혁신적인", "압도적", "게임체인저", "패러다임 전환"]
+CLICHE_BANS = ["코닥", "스티브 잡스", "타이타닉", "노키아"]
+
+
+def _negated(text: str, words: tuple[str, ...]) -> bool:
+    pattern = "|".join(re.escape(w) for w in words)
+    return bool(re.search(rf"(?:{pattern})[^.\n]{{0,12}}?(?:빼|제거|해제|없이|없애|하지 마)", text))
+
+
+def parse_brief_rules(text: str) -> dict:
+    out: dict = {}
+    for kw, val in AUDIENCE_MAP:
+        if kw in text:
+            out["audience"] = val
+            break
+    for kw, val in TONE_MAP:
+        if kw in text:
+            out["tone"] = val
+            break
+
+    if any(w in text for w in ("실패담", "실패 사례", "현장", "사례만")):
+        out["require_field_case"] = not _negated(text, ("실패담", "사례", "현장", "필수"))
+    if _negated(text, ("실패담", "사례", "필수")) and "require_field_case" not in out:
+        out["require_field_case"] = False
+
+    if any(w in text for w in ("검증", "수치", "근거", "팩트")):
+        out["min_verified_facts"] = 1 if _negated(text, ("수치", "검증", "근거")) else 2
+
+    bans: list[str] = []
+    if "과장" in text:
+        bans.extend(HYPE_BANS)
+    if "클리셰" in text or "상투" in text:
+        bans.extend(CLICHE_BANS)
+    if bans:
+        out["banned_phrases"] = bans
+
+    kw_parsed = parse_rejected_keywords(text)
+    if kw_parsed:
+        out["rejected_keywords"] = kw_parsed
+
+    styles: list[str] = []
+    for keywords, style in ANGLE_KEYWORDS:
+        if any(w in text for w in keywords):
+            styles.append(style)
+    if styles and re.search(r"(각도|첫 문단|프레임|중심으로|타임라인|반론|측정|기준)", text):
+        out["angle_styles"] = styles
+    return out
+
+
+def parse_rejected_keywords(text: str) -> list[str]:
+    m = re.search(r"(?:영구\s*)?(?:제외|거절)\s*(?:키워드|단어|태그)\s*[:：]?\s*(.+)$", text)
+    if not m:
+        m = re.search(r"(?:영구\s*제외)\s*[:：]?\s*(.+)$", text)
+    if not m:
+        return []
+    parts = re.split(r"[,，·/]|그리고", m.group(1))
+    return [p.strip(" .\"'“”") for p in parts if len(p.strip(" .\"'“”")) >= 2][:10]
+
+
+def _ordered_styles(styles: list[str], current: list[str]) -> list[str]:
+    out: list[str] = []
+    for s in list(styles) + list(current):
+        if s in ANGLE_STYLES and s not in out:
+            out.append(s)
+    for s in ANGLE_STYLES:
+        if len(out) >= 3:
+            break
+        if s not in out:
+            out.append(s)
+    return out[:3]
+
+
+# ---------------------------------------------------------------------------
+# 시드: /workspace/columnist-curator-agent 자산 읽기
+# ---------------------------------------------------------------------------
+
+def load_agent_seed() -> dict:
+    presets: dict = {}
+    for path in sorted(glob.glob(os.path.join(AGENT_ROOT, "config", "presets", "*.yaml"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = parse_yaml_subset(fh.read())
+            if data.get("name"):
+                data["builtin"] = True
+                presets[str(data["name"])] = data
+        except Exception:
+            continue
+
+    persona_raw = parse_yaml_subset(open(os.path.join(AGENT_ROOT, "config", "persona.yaml"), encoding="utf-8").read()) \
+        if os.path.exists(os.path.join(AGENT_ROOT, "config", "persona.yaml")) else {}
+    active = str(persona_raw.get("preset") or next(iter(presets), "columnist_builder"))
+    overrides = {}
+    for key in ("audience", "tone", "min_verified_facts", "require_field_case", "angle_styles"):
+        if persona_raw.get(key) is not None:
+            overrides[key] = persona_raw[key]
+    persona = {
+        "preset": active,
+        "overrides": overrides,
+        "banned_phrases_extra": [str(p) for p in (persona_raw.get("banned_phrases") or [])],
+        "rejected_keywords": [],
+    }
+
+    events: dict = {}
+    for fn in ("events_sample.jsonl", "events_reject_followup.jsonl"):
+        for ev in read_jsonl(os.path.join(AGENT_ROOT, "data", fn)):
+            if ev.get("event_id"):
+                events[str(ev["event_id"])] = ev
+
+    ledger = read_jsonl(os.path.join(AGENT_ROOT, "data", "published_ledger.jsonl"))
+
+    packs: dict = {}
+    for path in sorted(glob.glob(os.path.join(AGENT_ROOT, "outputs", "ready", "*.json"))):
+        pack = read_json(path)
+        if isinstance(pack, dict) and pack.get("event_id"):
+            packs[str(pack["event_id"])] = pack
+
+    runs: dict = {}
+    for row in read_jsonl(os.path.join(AGENT_ROOT, "runs", "20261216-live.jsonl")):
+        if row.get("event_id"):
+            runs[str(row["event_id"])] = row
+
+    history = read_jsonl(os.path.join(AGENT_ROOT, "state", "history.jsonl"))
+    seen = read_json(os.path.join(AGENT_ROOT, "state", "seen_events.json"), {}) or {}
+
+    order = ["EV-1001", "EV-1001-C1", "EV-2001", "EV-2002", "EV-2003", "EV-1002", "EV-1003"]
+    items: dict = {}
+    seq = 0
+    for eid in order:
+        seq += 1
+        ev = events.get(eid, {})
+        run = runs.get(eid, {})
+        if eid in packs:
+            p = packs[eid]
+            raw_verdict = str(run.get("verdict") or "ADOPT")
+            verdict = "INVALIDATED" if raw_verdict == "INVALIDATED" else "ADOPT"
+            items[eid] = {
+                "seq": seq,
+                "event_id": eid,
+                "title": p.get("title") or ev.get("title", ""),
+                "source": p.get("source") or ev.get("source", ""),
+                "source_url": p.get("source_url") or ev.get("source_url", ""),
+                "published_at": ev.get("published_at", ""),
+                "body": ev.get("body", ""),
+                "tags": ev.get("tags") or [],
+                "facts": p.get("facts") or [],
+                "claims": p.get("claims") or [],
+                "angles": p.get("angles") or [],
+                "counterargument": p.get("counterargument") or {"text": "", "coverage": "missing"},
+                "questions": p.get("questions") or [],
+                "ledger_refs": p.get("ledger_refs") or [],
+                "pack_id": p.get("pack_id") or f"PACK-{eid}",
+                "pack_path": p.get("pack_path", ""),
+                "source_hash": p.get("source_hash") or ev.get("source_hash") or "",
+                "verdict": verdict,
+                "verdict_detail": raw_verdict,
+                "reason": run.get("reason", ""),
+                "gate": run.get("gate", "phase2"),
+                "near_miss": bool(run.get("near_miss", False)),
+                "lint": {},
+                "origin": "seed",
+                "created_at": run.get("ts", ""),
+                "model_used": run.get("model", ""),
+                "request_line": "",
+            }
+        elif eid in runs:
+            raw_verdict = str(run.get("verdict") or "SILENT_CONSTITUTION")
+            items[eid] = {
+                "seq": seq,
+                "event_id": eid,
+                "title": ev.get("title", ""),
+                "source": ev.get("source", ""),
+                "source_url": ev.get("source_url", ""),
+                "published_at": ev.get("published_at", ""),
+                "body": ev.get("body", ""),
+                "tags": ev.get("tags") or [],
+                "facts": [],
+                "claims": [],
+                "angles": [],
+                "counterargument": {"text": "", "coverage": "missing"},
+                "questions": [],
+                "ledger_refs": [],
+                "pack_id": None,
+                "pack_path": "",
+                "source_hash": run.get("source_hash") or "",
+                "verdict": "SILENT",
+                "verdict_detail": raw_verdict,
+                "reason": run.get("reason", ""),
+                "gate": run.get("gate", "phase1"),
+                "near_miss": bool(run.get("near_miss", False)),
+                "lint": {},
+                "origin": "seed",
+                "created_at": run.get("ts", ""),
+                "model_used": run.get("model", ""),
+                "request_line": "",
+            }
+    return {
+        "presets": presets,
+        "persona": persona,
+        "ledger": ledger,
+        "items": items,
+        "history": history,
+        "seen": seen,
+    }
+
+
+def seed(conn: sqlite3.Connection) -> None:
+    data = load_agent_seed()
+    _kv_set(conn, "presets", data["presets"])
+    _kv_set(conn, "persona", data["persona"])
+    _kv_set(conn, "ledger", data["ledger"])
+    _kv_set(conn, "items", data["items"])
+    _kv_set(conn, "history", data["history"])
+    _kv_set(conn, "seen", data["seen"])
+    _kv_set(conn, "chosen", {})
+    _kv_set(conn, "analyzed_log", [])
+    _kv_set(conn, "seq_counter", max([int(it.get("seq", 0)) for it in data["items"].values()] or [0]))
+    _kv_set(conn, "seeded", "1")
+
+
+def get_db() -> sqlite3.Connection:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=8)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS drafts ("
+        "seq INTEGER PRIMARY KEY, "
+        "draft_id TEXT NOT NULL UNIQUE, "
+        "event_id TEXT NOT NULL, "
+        "title TEXT NOT NULL, "
+        "angle_label TEXT NOT NULL, "
+        "content TEXT NOT NULL, "
+        "model_used TEXT NOT NULL, "
+        "created_at TEXT NOT NULL)"
+    )
+    if _kv_get(conn, "seeded") is None:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if _kv_get(conn, "seeded") is None:
+                seed(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    return conn
+
+
+# ---------------------------------------------------------------------------
+# 임의 선별 (침묵 글 승격) — 원문만으로 기본 각도·질문을 연다
+# ---------------------------------------------------------------------------
+
+FORCED_DEFAULT_QUESTIONS = [
+    "원문에 나온 인물·기관·시기를 한 줄로 정리하면 무엇인가?",
+    "이 사건에서 숫자로 확인되는 것과 확인되지 않는 것은 각각 무엇인가?",
+    "이 주장에 가장 강하게 반대할 사람은 누구이고 무슨 근거를 댈까?",
+]
+
+
+def _body_sentences(body: str) -> list[str]:
+    text = re.sub(r"\s+", " ", body or "").strip()
+    if not text:
+        return []
+    out = []
+    for piece in re.split(r"(?<=[.!?。])\s+", text):
+        piece = piece.strip()
+        if len(piece) >= 12:
+            out.append(piece)
+    return out
+
+
+def derive_forced_pack(item: dict, eff: dict) -> dict:
+    """원문(body)만으로 기본 각도 3개와 질문 3개를 결정적으로 만든다. 네트워크 호출 없음."""
+    sentences = _body_sentences(item.get("body") or "")
+    styles = list(eff.get("angle_styles") or [])[:3]
+    while len(styles) < 3:
+        styles.append((list(ANGLE_STYLES.keys()) + ["core_claim"])[len(styles)])
+    angles = []
+    for i, key in enumerate(styles, start=1):
+        seed = sentences[i - 1] if i - 1 < len(sentences) else (item.get("title") or "")
+        gist = seed if len(seed) <= 110 else seed[:108].rstrip() + "…"
+        angles.append({
+            "id": i,
+            "key": key if key in ANGLE_STYLES else "core_claim",
+            "title": ANGLE_STYLES.get(key, key),
+            "gist": gist,
+            "derived": True,
+        })
+    return {
+        "angles": angles,
+        "questions": list(FORCED_DEFAULT_QUESTIONS)[: max(3, int(eff.get("questions_per_pack", 3) or 3))],
+        "facts": [],
+        "claims": [],
+        "counterargument": {"text": "", "coverage": "missing"},
+    }
+
+
+def forced_pack_for(item: dict, eff: dict, forced_rec: dict | None) -> dict:
+    """원문 기본값 위에 (있으면) 키로 보강한 각도·질문을 얹은 팩."""
+    pack = derive_forced_pack(item, eff)
+    stored = (forced_rec or {}).get("pack") or {}
+    if stored.get("angles"):
+        pack["angles"] = stored["angles"]
+    if stored.get("questions"):
+        pack["questions"] = stored["questions"]
+    return pack
+
+
+# ---------------------------------------------------------------------------
+# 초안 저장소 (SQLite drafts)
+# ---------------------------------------------------------------------------
+
+DRAFT_FIELDS = ("draft_id", "event_id", "title", "angle_label", "content", "model_used", "created_at")
+
+
+def list_drafts(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        "SELECT draft_id, event_id, title, angle_label, content, model_used, created_at "
+        "FROM drafts ORDER BY seq DESC"
+    ).fetchall()
+    return [dict(zip(DRAFT_FIELDS, row)) for row in rows]
+
+
+def save_draft(conn: sqlite3.Connection, event_id: str, title: str, angle_label: str,
+               content: str, model_used: str) -> dict:
+    row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM drafts").fetchone()
+    seq = int(row[0] or 0) + 1
+    draft = {
+        "draft_id": f"DR-{seq}",
+        "event_id": event_id,
+        "title": title,
+        "angle_label": angle_label,
+        "content": content,
+        "model_used": model_used,
+        "created_at": now_iso(),
+    }
+    with conn:
+        conn.execute(
+            "INSERT INTO drafts (seq, draft_id, event_id, title, angle_label, content, model_used, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (seq, draft["draft_id"], draft["event_id"], draft["title"], draft["angle_label"],
+             draft["content"], draft["model_used"], draft["created_at"]),
+        )
+    return draft
+
+
+# ---------------------------------------------------------------------------
+# 뷰 빌드 (결정적 /api/load 응답)
+# ---------------------------------------------------------------------------
+
+def build_view() -> dict:
+    conn = get_db()
+    try:
+        presets = _kv_get(conn, "presets", {})
+        persona = _kv_get(conn, "persona", {})
+        items = _kv_get(conn, "items", {})
+        history = _kv_get(conn, "history", [])
+        chosen = _kv_get(conn, "chosen", {})
+        ledger = _kv_get(conn, "ledger", [])
+        analyzed = _kv_get(conn, "analyzed_log", [])
+        drafts = list_drafts(conn)
+        draft_scores = _kv_get(conn, "draft_scores", {}) or {}
+    finally:
+        conn.close()
+
+    snap = compute_snapshot(history)
+    active = persona.get("preset") or next(iter(presets), "columnist_builder")
+    if active not in presets and presets:
+        active = next(iter(presets))
+    eff = effective_config(presets, persona, active)
+
+    view_items = []
+    stats = {"total": 0, "adopt": 0, "silent": 0, "invalidated": 0,
+             "approved": 0, "rejected_temp": 0, "rejected_perm": 0, "pending": 0, "forced": 0}
+
+    for eid, it in items.items():
+        v = dict(it)
+        forced_rec = (snap.get("forced") or {}).get(eid)
+        if forced_rec and v.get("verdict") == "SILENT":
+            v.update(forced_pack_for(it, eff, forced_rec))
+            v["verdict"] = "ADOPT"
+            v["verdict_detail"] = "FORCED_ADOPT"
+            v["forced"] = True
+            v["forced_at"] = forced_rec.get("at")
+            v["forced_reason"] = forced_rec.get("reason")
+            v["forced_from"] = forced_rec.get("from_verdict")
+        rec = snap["approvals"].get(eid)
+        temp = snap["temp_rejected"].get(eid)
+        first_angle_key = (v.get("angles") or [{}])[0].get("key") or (eff["angle_styles"][0] if eff["angle_styles"] else "core_claim")
+        if rec and rec.get("status") == "APPROVED":
+            v["decision"] = "APPROVED"
+            v["decided_at"] = rec.get("at")
+            v["decision_angle_id"] = rec.get("angle_id")
+            v["decision_angle_key"] = rec.get("angle_key")
+        elif rec and rec.get("status") == "INVALIDATED":
+            v["decision"] = "INVALIDATED"
+            v["decided_at"] = rec.get("at")
+            v["invalidated_at"] = rec.get("invalidated_at")
+            v["invalidated_by"] = rec.get("invalidated_by")
+            v["diff"] = rec.get("diff") or []
+            v["invalidate_reason"] = rec.get("reason", "")
+            v["decision_angle_id"] = rec.get("angle_id")
+            v["decision_angle_key"] = rec.get("angle_key")
+        elif temp:
+            v["decision"] = "REJECTED_TEMP"
+            v["decided_at"] = temp.get("at")
+            v["reject_reason"] = temp.get("reason", "")
+            v["decision_angle_key"] = temp.get("angle_key")
+        elif v.get("verdict") == "SILENT" and first_angle_key in snap["rejected_angles"]:
+            v["decision"] = "REJECTED_PERM"
+            v["decision_angle_key"] = first_angle_key
+        else:
+            v["decision"] = "PENDING"
+        v["can_undo"] = eid in snap["undoable"]
+        ch = chosen.get(eid) or {}
+        v["chosen_angle_id"] = ch.get("angle_id") or v.get("decision_angle_id") or v.get("angle_id") or 1
+        v["chosen_note"] = ch.get("note", "")
+        view_items.append(v)
+
+        stats["total"] += 1
+        if v.get("forced"):
+            stats["forced"] += 1
+        if v["verdict"] == "ADOPT":
+            stats["adopt"] += 1
+        elif v["verdict"] == "SILENT":
+            stats["silent"] += 1
+        elif v["verdict"] == "INVALIDATED":
+            stats["invalidated"] += 1
+        if v["decision"] == "APPROVED":
+            stats["approved"] += 1
+        elif v["decision"] == "REJECTED_TEMP":
+            stats["rejected_temp"] += 1
+        elif v["decision"] == "REJECTED_PERM":
+            stats["rejected_perm"] += 1
+        elif v["decision"] == "PENDING":
+            stats["pending"] += 1
+
+    view_items.sort(key=lambda x: int(x.get("seq", 0)))
+
+    preset_list = []
+    for name, p in presets.items():
+        preset_list.append({
+            "name": p.get("name", name),
+            "label": p.get("label", name),
+            "description": p.get("description", ""),
+            "audience": p.get("audience", ""),
+            "tone": p.get("tone", ""),
+            "selection_criteria": p.get("selection_criteria") or {},
+            "banned_phrases": p.get("banned_phrases") or [],
+            "angle_styles": p.get("angle_styles") or [],
+            "questions_per_pack": p.get("questions_per_pack", 3),
+            "builtin": bool(p.get("builtin", False)),
+            "edited": bool(p.get("edited", False)),
+            "active": p.get("name", name) == eff["name"] or name == active,
+        })
+
+    ledger_view = [
+        {"id": e.get("id"), "title": e.get("title"), "published_at": e.get("published_at"),
+         "tags": e.get("tags") or [], "thesis": e.get("thesis", "")}
+        for e in ledger
+    ]
+
+    return {
+        "app": "columnist-curator",
+        "title": "전속 칼럼니스트 데스크",
+        "active_preset": active,
+        "effective": eff,
+        "presets": preset_list,
+        "persona": {
+            "preset": active,
+            "overrides": persona.get("overrides") or {},
+            "rejected_keywords": persona.get("rejected_keywords") or [],
+        },
+        "directive": directive_text(snap["rejected_angles"]),
+        "rejected_angles": snap["rejected_angles"],
+        "ledger": ledger_view,
+        "items": view_items,
+        "stats": stats,
+        "history_count": len(history),
+        "recent_history": history[-12:],
+        "analyzed_count": len(analyzed),
+        "drafts": [dict(d, score=draft_scores.get(d["draft_id"])) for d in drafts],
+        "drafts_count": len(drafts),
+        "server_key_available": bool((os.environ.get("GOOGLE_API_KEY") or "").strip()),
+        "model": GEMINI_MODEL,
+        "model_chain": [m for m, _cfg, _cap in GEMINI_CHAIN],
+        "rubric": _rubric_for_view(persona),
+        "promotion_threshold": PROMOTION_THRESHOLD,
+        "angle_styles": ANGLE_STYLES,
+        "coverage_labels": COVERAGE_LABEL,
+    }
+
+
+def _rubric_for_view(persona: dict) -> dict:
+    conn = get_db()
+    try:
+        return rubric_view(rubric_state(conn, persona))
+    finally:
+        conn.close()
+
+
+def find_view_item(eid: str):
+    view = build_view()
+    for it in view["items"]:
+        if it["event_id"] == eid:
+            return view, it
+    return view, None
+
+
+# ---------------------------------------------------------------------------
+# 라우트: load / keycheck
+# ---------------------------------------------------------------------------
+
+@app.get("/api/load")
+def api_load():
+    return jsonify(**build_view())
+
+
+@app.get("/api/keycheck")
+def api_keycheck():
+    """샌드박스에서 키에 어떻게 닿는지 진단용 (값은 절대 반환하지 않음)."""
+    env_present = bool((os.environ.get("GOOGLE_API_KEY") or "").strip())
+    vault_probe = {"ran": False}
+    try:
+        proc = subprocess.run(["vault", "secrets"], capture_output=True, text=True, timeout=3)
+        vault_probe = {
+            "ran": True,
+            "returncode": proc.returncode,
+            "stdout_ok": proc.returncode == 0,
+        }
+    except Exception as exc:  # 차단/미설치/타임아웃
+        vault_probe = {"ran": False, "error": type(exc).__name__}
+    try:
+        proc2 = subprocess.run(
+            ["vault", "exec", "--secret", "GOOGLE_API_KEY", "--", "printenv", "GOOGLE_API_KEY"],
+            capture_output=True, text=True, timeout=3,
+        )
+        vault_exec = {"ran": True, "returncode": proc2.returncode}
+    except Exception as exc:
+        vault_exec = {"ran": False, "error": type(exc).__name__}
+    return jsonify(
+        ok=True,
+        env_present=env_present,
+        vault_secrets_probe=vault_probe,
+        vault_exec_probe=vault_exec,
+        request_key_header=bool(request.headers.get("X-Gemini-Key")),
+        model=GEMINI_MODEL,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 라우트: decide
+# ---------------------------------------------------------------------------
+
+def claim_summary_of(item: dict) -> dict[str, int]:
+    summary = {"verified": 0, "vague": 0, "unsupported": 0}
+    for claim in item.get("claims") or []:
+        status = str(claim.get("status", "unsupported"))
+        summary[status] = summary.get(status, 0) + 1
+    return summary
+
+
+@app.post("/api/decide")
+def api_decide():
+    data = request.get_json(silent=True) or {}
+    eid = str(data.get("event_id") or "").strip()
+    action = str(data.get("action") or "").strip()
+    conn = get_db()
+    try:
+        items = _kv_get(conn, "items", {})
+        if eid not in items:
+            return jsonify(ok=False, code="not_found", error=f"{eid or 'event_id'} 항목이 선별함에 없습니다."), 404
+        item = items[eid]
+        history = _kv_get(conn, "history", [])
+        chosen = _kv_get(conn, "chosen", {})
+        next_seq = max([int(r.get("seq", 0)) for r in history] or [0]) + 1
+        now = now_iso()
+
+        persona = _kv_get(conn, "persona", {})
+        presets = _kv_get(conn, "presets", {})
+        eff = effective_config(presets, persona, persona.get("preset"))
+        snap = compute_snapshot(history)
+        forced_rec = (snap.get("forced") or {}).get(eid)
+        if forced_rec and item.get("verdict") == "SILENT":
+            item = dict(item)
+            item.update(forced_pack_for(item, eff, forced_rec))
+            item["verdict"] = "ADOPT"
+
+        if action == "force_adopt":
+            if forced_rec:
+                view, vitem = find_view_item(eid)
+                return jsonify(ok=True, event_id=eid, action=action, already=True, item=vitem,
+                               message="이미 임의 선별된 글감입니다.")
+            if item.get("verdict") != "SILENT":
+                return jsonify(ok=False, code="not_silent",
+                               error="침묵(SILENT) 상태의 글만 임의 선별할 수 있습니다."), 400
+            pack = derive_forced_pack(item, eff)
+            enrich = "derived"
+            if data.get("enrich"):
+                key, _src = _resolve_key(data)
+                if key:
+                    try:
+                        enriched, model_enrich = enrich_forced_pack(key, item, eff)
+                        if enriched.get("angles"):
+                            pack["angles"] = enriched["angles"]
+                        if enriched.get("questions"):
+                            pack["questions"] = enriched["questions"]
+                        enrich = f"gemini:{model_enrich}"
+                    except Exception as exc:
+                        enrich = f"derived(fallback:{type(exc).__name__})"
+            rec = {
+                "seq": next_seq,
+                "kind": "force_adopt",
+                "at": now,
+                "event_id": eid,
+                "from_verdict": item.get("verdict_detail") or item.get("verdict") or "SILENT",
+                "reason": str(data.get("reason") or "임의 선별")[:120],
+                "enrich": enrich,
+                "pack": {"angles": pack["angles"], "questions": pack["questions"]},
+            }
+            history.append(rec)
+            chosen[eid] = {"angle_id": 1, "note": str((chosen.get(eid) or {}).get("note", ""))[:300], "at": now}
+            with conn:
+                _kv_set(conn, "history", history)
+                _kv_set(conn, "chosen", chosen)
+            view, vitem = find_view_item(eid)
+            return jsonify(ok=True, event_id=eid, action=action, record=rec, item=vitem,
+                           snapshot=snapshot_brief(compute_snapshot(history)),
+                           message="임의 선별 — 침묵을 풀고 각도·질문을 열었습니다.")
+
+        if action == "select_angle":
+            angle_id = data.get("angle_id")
+            try:
+                angle_id = int(angle_id)
+            except (TypeError, ValueError):
+                angle_id = None
+            note = str(data.get("note") or "")[:300]
+            chosen[eid] = {"angle_id": angle_id, "note": note, "at": now}
+            with conn:
+                _kv_set(conn, "chosen", chosen)
+            return jsonify(ok=True, event_id=eid, action=action, chosen=chosen[eid])
+
+        if action in ("approve", "reject_temp", "reject_perm"):
+            angles = item.get("angles") or []
+            angle_id = data.get("angle_id")
+            if angle_id is None:
+                angle_id = (chosen.get(eid) or {}).get("angle_id") or item.get("angle_id") or 1
+            try:
+                angle_id = int(angle_id)
+            except (TypeError, ValueError):
+                angle_id = 1
+            angle = next((a for a in angles if int(a.get("id", 0)) == angle_id), angles[0] if angles else None)
+            angle_key = (angle or {}).get("key") or (eff["angle_styles"][0] if eff["angle_styles"] else "core_claim")
+            note = str(data.get("note") or (chosen.get(eid) or {}).get("note") or "")[:300]
+            reason = str(data.get("reason") or "")[:300]
+
+            if action == "approve":
+                if not angles:
+                    return jsonify(ok=False, code="silent", error="침묵 처리된 항목은 채택할 수 없습니다."), 400
+                rec = {
+                    "seq": next_seq,
+                    "kind": "approve",
+                    "at": now,
+                    "event_id": eid,
+                    "pack_id": item.get("pack_id") or f"PACK-{eid}",
+                    "angle_id": angle_id,
+                    "angle_key": angle_key,
+                    "source_hash": item.get("source_hash", ""),
+                    "claim_summary": claim_summary_of(item),
+                    "coverage": (item.get("counterargument") or {}).get("coverage"),
+                    "pack_path": item.get("pack_path", ""),
+                    "note": note,
+                }
+                history.append(rec)
+                chosen[eid] = {"angle_id": angle_id, "note": note, "at": now}
+            else:
+                permanent = action == "reject_perm"
+                rec = {
+                    "seq": next_seq,
+                    "kind": "reject",
+                    "at": now,
+                    "event_id": eid,
+                    "angle_key": angle_key,
+                    "permanent": permanent,
+                    "reason": reason or ("영구 제외" if permanent else "단건 보류"),
+                }
+                history.append(rec)
+
+            with conn:
+                _kv_set(conn, "history", history)
+                _kv_set(conn, "chosen", chosen)
+            snap = compute_snapshot(history)
+            return jsonify(ok=True, event_id=eid, action=action, record=rec, snapshot=snapshot_brief(snap))
+
+        if action == "undo":
+            cancelled = {int(r.get("target_seq", -1)) for r in history if r.get("kind") == "undo"}
+            target = None
+            for rec in reversed(history):
+                if rec.get("kind") in ("approve", "reject", "force_adopt") and str(rec.get("event_id")) == eid:
+                    if int(rec.get("seq", -1)) not in cancelled:
+                        target = rec
+                        break
+            if not target:
+                return jsonify(ok=False, code="nothing_to_undo", error=f"{eid}에 되돌릴 승인/거절 기록이 없습니다."), 400
+            rec = {
+                "seq": next_seq,
+                "kind": "undo",
+                "at": now,
+                "event_id": eid,
+                "target_seq": target["seq"],
+                "cancelled_kind": target["kind"],
+                "reason": "manual undo",
+            }
+            history.append(rec)
+            with conn:
+                _kv_set(conn, "history", history)
+            snap = compute_snapshot(history)
+            return jsonify(ok=True, event_id=eid, action=action, record=rec,
+                           cancelled=target, snapshot=snapshot_brief(snap))
+
+        return jsonify(ok=False, code="bad_action", error="action은 approve/reject_temp/reject_perm/force_adopt/undo/select_angle 중 하나여야 합니다."), 400
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 라우트: presets
+# ---------------------------------------------------------------------------
+
+def _resolve_key(payload: dict):
+    k = str(payload.get("gemini_key") or request.headers.get("X-Gemini-Key") or "").strip()
+    if k:
+        return k, "request"
+    k = (os.environ.get("GOOGLE_API_KEY") or "").strip()
+    if k:
+        return k, "env"
+    return None, None
+
+
+def gemini_generate(api_key: str, prompt: str, deadline_seconds: float = 8.0, max_tokens: int = 4096,
+                    json_mode: bool = True, temperature: float = 0.25):
+    """gemini-flash-latest 우선 → 실패/지연 시 빠른 lite 모델로 폴백. (text, model) 반환."""
+    start = time.time()
+    last_err = ""
+    for idx, (model, extra_cfg, per_cap) in enumerate(GEMINI_CHAIN):
+        remaining = deadline_seconds - (time.time() - start)
+        if remaining < 1.0:
+            break
+        timeout = max(0.8, min(remaining - 0.15, per_cap))
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        gen_cfg = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+        }
+        if json_mode:
+            gen_cfg["responseMimeType"] = "application/json"
+        gen_cfg.update(extra_cfg)
+        try:
+            resp = requests.post(
+                url,
+                params={"key": api_key},
+                json={"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen_cfg},
+                timeout=timeout,
+            )
+            if resp.status_code in (429, 500, 502, 503, 504):
+                last_err = f"{model}: HTTP {resp.status_code}"
+                continue
+            if resp.status_code >= 400:
+                last_err = f"{model}: HTTP {resp.status_code} {resp.text[:120]}"
+                continue
+            data = resp.json()
+            cand = (data.get("candidates") or [{}])[0]
+            parts = ((cand.get("content") or {}).get("parts") or [])
+            text = "".join(str(p.get("text", "")) for p in parts).strip()
+            if not text:
+                last_err = f"{model}: 빈 응답({cand.get('finishReason', '-')})"
+                continue
+            return text, model
+        except requests.Timeout:
+            last_err = f"{model}: timeout"
+            continue
+        except Exception as exc:
+            last_err = f"{model}: {type(exc).__name__}"
+            continue
+    raise RuntimeError(last_err or "Gemini 호출 실패")
+
+
+def _strip_json_fence(text: str) -> str:
+    t = text.strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+        t = re.sub(r"\s*```$", "", t)
+    return t
+
+
+def parse_gemini_json(text: str) -> dict:
+    t = _strip_json_fence(text)
+    try:
+        return json.loads(t)
+    except Exception:
+        m = re.search(r"\{.*\}", t, re.S)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+@app.get("/api/rubric")
+def api_rubric_get():
+    conn = get_db()
+    try:
+        persona = _kv_get(conn, "persona", {})
+        return jsonify(ok=True, rubric=rubric_view(rubric_state(conn, persona)),
+                       message=f"루브릭 v{RUBRIC_VERSION} · 통과 기준 {RUBRIC_THRESHOLD:.1f}점")
+    finally:
+        conn.close()
+
+
+@app.post("/api/rubric")
+def api_rubric_post():
+    """장르 선택 · 체크박스 토글 · 항목별 프롬프트 저장. 체크 해제 시 가중치는 자동 재정규화된다."""
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "toggle").strip()
+    conn = get_db()
+    try:
+        persona = _kv_get(conn, "persona", {})
+        state = rubric_state(conn, persona)
+        changed = ""
+
+        if action == "use_genre":
+            genre = str(data.get("genre") or "").strip()
+            if genre not in (RUBRIC.get("genre_presets") or {}):
+                return jsonify(ok=False, code="bad_genre", error=f"장르는 {', '.join(GENRE_ORDER)} 중 하나입니다."), 400
+            preset = RUBRIC["genre_presets"][genre] or {}
+            state["genre"] = genre
+            state["checked"] = list(preset.get("default_checked_subcriteria") or [])
+            changed = f"장르 {GENRE_LABELS.get(genre, genre)}"
+
+        elif action == "toggle":
+            sub_id = str(data.get("id") or "").strip()
+            if sub_id not in _RUBRIC_SUBS:
+                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 항목: {sub_id}"), 400
+            checked = list(state.get("checked") or [])
+            if sub_id in checked:
+                cat = _RUBRIC_SUBS[sub_id]["category"]
+                rest = [x for x in checked if _RUBRIC_SUBS.get(x, {}).get("category") == cat and x != sub_id]
+                if not rest:
+                    name = next((c["name"] for c in _RUBRIC_CATS if c["id"] == cat), cat)
+                    return jsonify(ok=False, code="last_in_category",
+                                   error=f"{name} 항목은 최소 1개를 켜 두어야 합니다."), 400
+                checked.remove(sub_id)
+                changed = f"{_RUBRIC_SUBS[sub_id]['name']} 끔"
+            else:
+                checked.append(sub_id)
+                changed = f"{_RUBRIC_SUBS[sub_id]['name']} 켬"
+            state["checked"] = checked
+
+        elif action == "toggle_fun":
+            fun_id = str(data.get("id") or "").strip()
+            if fun_id not in _RUBRIC_FUN:
+                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 재미 항목: {fun_id}"), 400
+            fun = list(state.get("fun") or [])
+            if fun_id in fun:
+                fun.remove(fun_id)
+                changed = f"{_RUBRIC_FUN[fun_id]['name']} 끔"
+            else:
+                fun.append(fun_id)
+                changed = f"{_RUBRIC_FUN[fun_id]['name']} 켬"
+            state["fun"] = fun
+
+        elif action == "override":
+            item_id = str(data.get("id") or "").strip()
+            if item_id not in _RUBRIC_SUBS and item_id not in _RUBRIC_FUN:
+                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 항목: {item_id}"), 400
+            prompt = str(data.get("prompt") or "").strip()[:600]
+            overrides = dict(state.get("overrides") or {})
+            if prompt:
+                overrides[item_id] = prompt
+            else:
+                overrides.pop(item_id, None)
+            state["overrides"] = overrides
+            changed = f"{item_id} 프롬프트 {'저장' if prompt else '삭제'}"
+
+        elif action == "save":
+            incoming = data.get("state") or {}
+            if incoming.get("genre") and incoming["genre"] in (RUBRIC.get("genre_presets") or {}):
+                state["genre"] = incoming["genre"]
+            if isinstance(incoming.get("checked"), list):
+                state["checked"] = [x for x in incoming["checked"] if x in _RUBRIC_SUBS]
+            if isinstance(incoming.get("fun"), list):
+                state["fun"] = [x for x in incoming["fun"] if x in _RUBRIC_FUN]
+            if isinstance(incoming.get("overrides"), dict):
+                state["overrides"] = {str(k): str(v)[:600] for k, v in incoming["overrides"].items()
+                                      if (k in _RUBRIC_SUBS or k in _RUBRIC_FUN) and str(v).strip()}
+            changed = "셋팅 저장"
+
+        else:
+            return jsonify(ok=False, code="bad_action",
+                           error="action 은 use_genre/toggle/toggle_fun/override/save 중 하나입니다."), 400
+
+        weights = rubric_weights(state)
+        with conn:
+            _kv_set(conn, "rubric_state", state)
+        return jsonify(ok=True, action=action, changed=changed, rubric=rubric_view(state),
+                       category_weights=weights["category_weights"], weight_sum=weights["weight_sum"],
+                       message=f"{changed} · 가중치 합 {weights['weight_sum']:.2f}")
+    finally:
+        conn.close()
+
+
+@app.get("/api/presets")
+def api_presets_get():
+    view = build_view()
+    return jsonify(ok=True, active=view["active_preset"], presets=view["presets"], effective=view["effective"],
+                   directive=view["directive"], rejected_keywords=view["persona"]["rejected_keywords"])
+
+
+@app.post("/api/presets")
+def api_presets_post():
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "use").strip()
+    name = str(data.get("name") or "").strip()
+    brief = str(data.get("brief") or "").strip()
+    conn = get_db()
+    try:
+        presets = _kv_get(conn, "presets", {})
+        persona = _kv_get(conn, "persona", {})
+        active = persona.get("preset") or next(iter(presets), "columnist_builder")
+
+        if action == "use":
+            if name not in presets:
+                return jsonify(ok=False, code="not_found", error=f"프리셋 '{name}'이 없습니다."), 404
+            persona["preset"] = name
+            with conn:
+                _kv_set(conn, "persona", persona)
+            return jsonify(ok=True, action="use", active_preset=name, message=f"활성 프리셋: {presets[name].get('label', name)}")
+
+        if action in ("edit", "create"):
+            if not brief:
+                return jsonify(ok=False, code="bad_request", error="수정할 내용을 한 줄로 적어 주세요. 예: '톤을 쉽게, 실패담 조건 빼줘'"), 400
+            target_name = name or active
+            if action == "edit" and target_name not in presets:
+                return jsonify(ok=False, code="not_found", error=f"프리셋 '{target_name}'이 없습니다."), 404
+
+            parsed = parse_brief_rules(brief)
+            via = "rules"
+            if not parsed:
+                key, _src = _resolve_key(data)
+                if key:
+                    try:
+                        g_prompt = (
+                            "다음 한 줄 요청을 프리셋 항목 JSON으로만 구조화하라. 언급 없는 항목은 null.\n"
+                            "허용 키: audience(str), tone(str), require_field_case(bool), min_verified_facts(int), "
+                            "banned_phrases(list[str]), angle_styles(list[str] 중 "
+                            + ", ".join(ANGLE_STYLES.keys())
+                            + "), rejected_keywords(list[str])\n"
+                            f"요청: {brief}"
+                        )
+                        txt, model_used = gemini_generate(key, g_prompt, deadline_seconds=6.0, max_tokens=512)
+                        g = parse_gemini_json(txt)
+                        for k in ("audience", "tone", "require_field_case", "min_verified_facts",
+                                  "banned_phrases", "angle_styles", "rejected_keywords"):
+                            if g.get(k):
+                                parsed[k] = g[k]
+                        via = f"gemini:{model_used}"
+                    except Exception:
+                        parsed = {}
+            if not parsed:
+                return jsonify(
+                    ok=False, code="need_clarification",
+                    error="무엇을 바꿀지 알아내지 못했습니다. 예: '톤을 쉽게, 실패담 조건 빼줘' / '각도를 타임라인·실무·반론 중심으로' / '영구 제외 키워드: 코닥, 노키아'"
+                ), 400
+
+            if action == "create":
+                base = dict(presets.get(active) or next(iter(presets.values()), {}))
+                slug = "custom_" + "_".join(re.findall(r"[a-zA-Z0-9]+", brief.lower()))[:24] if re.search(r"[a-zA-Z0-9]", brief) else ""
+                if not slug or slug == "custom_":
+                    slug = f"custom_{len(presets) + 1}"
+                base["name"] = slug
+                base["label"] = "커스텀 · " + (parsed.get("audience") or base.get("label", "내 프리셋"))
+                base["builtin"] = False
+                base["edited"] = True
+                target_name = slug
+                presets[slug] = base
+            else:
+                base = dict(presets[target_name])
+
+            changed: list[str] = []
+            if parsed.get("audience"):
+                base["audience"] = parsed["audience"]; changed.append("audience")
+            if parsed.get("tone"):
+                base["tone"] = parsed["tone"]; changed.append("tone")
+            sel = dict(base.get("selection_criteria") or {})
+            if parsed.get("require_field_case") is not None:
+                sel["require_field_case"] = bool(parsed["require_field_case"]); changed.append("require_field_case")
+            if parsed.get("min_verified_facts") is not None:
+                sel["min_verified_facts"] = int(parsed["min_verified_facts"]); changed.append("min_verified_facts")
+            base["selection_criteria"] = sel
+            if parsed.get("banned_phrases"):
+                current = list(base.get("banned_phrases") or [])
+                for phrase in parsed["banned_phrases"]:
+                    if phrase not in current:
+                        current.append(phrase)
+                base["banned_phrases"] = current
+                changed.append("banned_phrases")
+            if parsed.get("angle_styles"):
+                base["angle_styles"] = _ordered_styles(list(parsed["angle_styles"]), list(base.get("angle_styles") or []))
+                changed.append("angle_styles")
+            if action == "edit":
+                base["edited"] = True
+                base["description"] = f"한 줄 수정 반영: {brief}"
+            presets[target_name] = base
+
+            if parsed.get("rejected_keywords"):
+                kws = list(persona.get("rejected_keywords") or [])
+                for kw in parsed["rejected_keywords"]:
+                    if kw and kw not in kws:
+                        kws.append(kw)
+                persona["rejected_keywords"] = kws
+                changed.append("rejected_keywords")
+
+            if action == "create":
+                persona["preset"] = target_name
+            with conn:
+                _kv_set(conn, "presets", presets)
+                _kv_set(conn, "persona", persona)
+            return jsonify(
+                ok=True, action=action, name=target_name, active_preset=persona.get("preset"),
+                via=via, changed=changed, preset=presets[target_name],
+                rejected_keywords=persona.get("rejected_keywords") or [],
+                message=("프리셋을 수정했습니다: " + ", ".join(changed)) if changed else "변경된 항목이 없습니다.",
+            )
+
+        return jsonify(ok=False, code="bad_action", error="action은 use/edit/create 중 하나여야 합니다."), 400
+    finally:
+        conn.close()
+
+
+
+# ---------------------------------------------------------------------------
+# 기발행 원장 문장 유사도 — 태그 일치 + 한국어 문자 2·3-gram 하이브리드
+#   (저장소 src/agent/similarity.py 와 같은 규칙·같은 임계치. 미니앱은 자체 포함으로 돌아간다)
+# ---------------------------------------------------------------------------
+
+SIM_WEIGHT_TAG = 0.34
+SIM_WEIGHT_TITLE = 0.30
+SIM_WEIGHT_CLAIM = 0.36
+SIM_TAG_RULE_MIN_TEXT = 0.14   # 태그가 겹쳐도 제목·주장이 이만큼은 닮아야 중복
+SIM_SCORE_RULE_MIN = 0.42      # 태그 없이도 문장이 이만큼 비슷하면 중복
+SIM_BOUNDARY_MIN = 0.30        # 애매한 구간 — 2차 논점 대조 후보
+
+_SIM_PARTICLES = (
+    "에서는", "에게서", "이라고", "라고는", "으로는", "에서", "에게", "부터", "까지", "보다", "처럼",
+    "이라", "라고", "으로", "라는", "이나", "거나", "지만", "면서", "하는", "한다", "했다",
+    "되는", "된다", "이고", "이며", "에는", "에도", "와는", "과는", "은", "는", "이", "가", "을",
+    "를", "의", "에", "와", "과", "도", "만", "로", "든",
+)
+
+
+def _sim_norm(text: str) -> str:
+    return re.sub(r"\s+", " ", "".join(ch for ch in str(text or "").lower() if ch.isalnum() or ch.isspace())).strip()
+
+
+@functools.lru_cache(maxsize=4096)
+def _sim_grams(text: str, n: int) -> tuple:
+    body = _sim_norm(text).replace(" ", "")
+    if len(body) < n:
+        return ((body, 1),) if body else ()
+    counts: dict[str, int] = {}
+    for i in range(len(body) - n + 1):
+        gram = body[i:i + n]
+        counts[gram] = counts.get(gram, 0) + 1
+    return tuple(counts.items())
+
+
+@functools.lru_cache(maxsize=4096)
+def _sim_tokens(text: str) -> frozenset:
+    words = re.findall(r"[가-힣]{2,}|[a-z0-9]{2,}", _sim_norm(text))
+    out = set()
+    for w in words:
+        for suffix in _SIM_PARTICLES:
+            if len(w) > len(suffix) + 1 and w.endswith(suffix):
+                w = w[: -len(suffix)]
+                break
+        if len(w) >= 2:
+            out.add(w)
+    return frozenset(out)
+
+
+def _sim_cos(a: tuple, b: tuple) -> float:
+    if not a or not b:
+        return 0.0
+    da, db = dict(a), dict(b)
+    common = da.keys() & db.keys()
+    if not common:
+        return 0.0
+    dot = sum(da[g] * db[g] for g in common)
+    na = math.sqrt(sum(v * v for v in da.values()))
+    nb = math.sqrt(sum(v * v for v in db.values()))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def _sim_text(a: str, b: str) -> float:
+    """글자 2·3-gram 코사인과 내용어 Jaccard 의 혼합(0.6 / 0.4)."""
+    if not a or not b:
+        return 0.0
+    grams = (_sim_cos(_sim_grams(a, 2), _sim_grams(b, 2)) + _sim_cos(_sim_grams(a, 3), _sim_grams(b, 3))) / 2
+    ta, tb = _sim_tokens(a), _sim_tokens(b)
+    toks = len(ta & tb) / len(ta | tb) if (ta and tb) else 0.0
+    return round(0.6 * grams + 0.4 * toks, 6)
+
+
+def _claim_text(article: dict) -> str:
+    parts = []
+    for claim in article.get("claims") or []:
+        parts.append(str(claim.get("text") if isinstance(claim, dict) else claim))
+    for key in ("thesis", "summary"):
+        if article.get(key):
+            parts.append(str(article[key]))
+    return " ".join(parts) or str(article.get("title") or "")
+
+
+def _entry_claim_text(entry: dict) -> str:
+    parts = [str(entry.get("thesis") or "")] + [str(c) for c in (entry.get("covered_claims") or [])]
+    return " ".join(parts) if any(parts) else str(entry.get("title") or "")
+
+
+def similarity_match(article: dict, entry: dict, tag_threshold: int) -> dict:
+    a_tags = set(article.get("tags") or [])
+    e_tags = set(entry.get("tags") or [])
+    overlap = sorted(a_tags & e_tags)
+    tag_score = len(overlap) / (min(len(a_tags), len(e_tags)) or 1)
+    title_sim = _sim_text(str(article.get("title") or ""), str(entry.get("title") or ""))
+    claim_sim = _sim_text(_claim_text(article), _entry_claim_text(entry))
+    score = round(SIM_WEIGHT_TAG * tag_score + SIM_WEIGHT_TITLE * title_sim + SIM_WEIGHT_CLAIM * claim_sim, 6)
+    if len(overlap) >= max(1, tag_threshold) and max(title_sim, claim_sim) >= SIM_TAG_RULE_MIN_TEXT:
+        rule = "tags+ngram"
+    elif score >= SIM_SCORE_RULE_MIN:
+        rule = "ngram"
+    elif score >= SIM_BOUNDARY_MIN:
+        rule = "boundary"
+    else:
+        rule = "below"
+    return {
+        "id": entry.get("id"), "title": entry.get("title", ""), "tag_overlap": overlap,
+        "title_similarity": title_sim, "claim_similarity": claim_sim,
+        "tag_score": round(tag_score, 6), "score": score, "rule": rule,
+    }
+
+
+def ledger_similarity(article: dict, ledger: list, tag_threshold: int) -> list[dict]:
+    """원장 전체를 점수 순으로. rule 이 tags+ngram/ngram 이면 중복, boundary 는 2차 후보."""
+    rows = [similarity_match(article, entry, tag_threshold) for entry in ledger]
+    rows.sort(key=lambda r: (r["score"], len(r["tag_overlap"])), reverse=True)
+    return rows
+
+
+def similarity_reason(match: dict) -> str:
+    bits = []
+    if match["tag_overlap"]:
+        bits.append("태그 " + ", ".join(match["tag_overlap"]))
+    bits.append(f"문장 유사도 {match['score']:.2f}(제목 {match['title_similarity']:.2f}·주장 {match['claim_similarity']:.2f})")
+    return f"기발행 {match['id']} '{match['title']}'와 논점 중복(" + " · ".join(bits) + ")"
+
+
+# ---------------------------------------------------------------------------
+# 통합 글 평가 루브릭 (2.0.0-calibrated) — config/rubric_config.json 내장 사본
+# ---------------------------------------------------------------------------
+
+RUBRIC_JSON = r"""{
+  "version": "2.0.0-calibrated",
+  "pass_threshold": 89.0,
+  "scoring_policy": {
+    "standard_scale": "0-100",
+    "pass_rule": "standard_total_score >= 89.0",
+    "fun_criteria_isolation": "선택형 재미 항목은 standard_total_score에 합산하지 않고 separate_scores로 별도 출력한다. (단, 사용자가 명시적으로 가중 합산을 켠 경우에만 bonus_weight 적용)",
+    "weight_normalization": "체크 해제된 소항목이 있으면 같은 대분류 내 활성 소항목의 가중치를 합이 1.0이 되도록 자동 재정규화한다."
+  },
+  "genre_presets": {
+    "report": {
+      "label": "비즈니스·기술 보고서",
+      "category_weights": {
+        "clarity_readability": 0.25,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.3,
+        "audience_conciseness": 0.2
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "cr_3_vocabulary_precision",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ls_3_scannability",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": []
+    },
+    "blog": {
+      "label": "정보성·테크 블로그",
+      "category_weights": {
+        "clarity_readability": 0.25,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.25,
+        "audience_conciseness": 0.25
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ls_3_scannability",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_storytelling_hook",
+        "fun_humor"
+      ]
+    },
+    "essay": {
+      "label": "에세이·칼럼",
+      "category_weights": {
+        "clarity_readability": 0.3,
+        "logical_structure": 0.25,
+        "evidence_persuasiveness": 0.2,
+        "audience_conciseness": 0.25
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "cr_3_vocabulary_precision",
+        "ls_1_macro_outline",
+        "ls_2_paragraph_cohesion",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_storytelling_hook"
+      ]
+    },
+    "marketing_copy": {
+      "label": "마케팅 카피·랜딩 페이지",
+      "category_weights": {
+        "clarity_readability": 0.3,
+        "logical_structure": 0.15,
+        "evidence_persuasiveness": 0.25,
+        "audience_conciseness": 0.3
+      },
+      "default_checked_subcriteria": [
+        "cr_1_core_message",
+        "cr_2_sentence_rhythm",
+        "ls_1_macro_outline",
+        "ep_1_concrete_evidence",
+        "ep_2_claim_grounding",
+        "ac_1_tone_consistency",
+        "ac_2_density_no_fluff"
+      ],
+      "recommended_fun_criteria": [
+        "fun_drip_punchline",
+        "fun_storytelling_hook"
+      ]
+    }
+  },
+  "standard_categories": [
+    {
+      "id": "clarity_readability",
+      "name": "1. 전달력과 가독성",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "cr_1_core_message",
+          "name": "핵심 메시지 선명도",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "글의 핵심 주장이나 결론이 첫 문단 또는 제목에서 모호함 없이 분명하게 드러나는가",
+          "anchors": {
+            "90_100": "글의 목적과 결론이 5초 안에 파악되며 초점이 흔들리지 않음",
+            "70_88": "주제는 파악되나 핵심 메시지가 본문 중간에 묻혀 있음",
+            "0_69": "무엇을 말하려는 글인지 불분명하거나 주제가 분산됨"
+          }
+        },
+        {
+          "id": "cr_2_sentence_rhythm",
+          "name": "문장 호흡과 가독성",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "문장 길이가 적정(평균 25~75자)하며 비문, 과도한 수동태·이중피동 없이 매끄럽게 읽히는가",
+          "anchors": {
+            "90_100": "단문과 중문이 조화롭고 한 번에 막힘없이 읽힘",
+            "70_88": "일부 만연체(80자 이상) 또는 어색한 번역투가 섞여 있음",
+            "0_69": "주어-서술어 호응 오류나 지나친 장문으로 재독이 필요함"
+          }
+        },
+        {
+          "id": "cr_3_vocabulary_precision",
+          "name": "어휘 정확성 및 모호어 배제",
+          "weight_in_category": 0.3,
+          "default_checked": true,
+          "description": "모호한 추측성 어휘('어쩌면', '사실상', '약간' 등)를 남발하지 않고 정확한 단어를 쓰는가",
+          "anchors": {
+            "90_100": "정확한 개념어를 사용하며 불필요한 추측성 완충어가 없음",
+            "70_88": "대체로 정확하나 모호한 부사나 추상적 표현이 2~3회 등장",
+            "0_69": "모호한 표현이 과다해 글의 신뢰도와 선명도를 떨어뜨림"
+          }
+        }
+      ]
+    },
+    {
+      "id": "logical_structure",
+      "name": "2. 논리적 구조와 흐름",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ls_1_macro_outline",
+          "name": "거시적 골격 완성도",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "장르에 맞는 도입-전개-결론 또는 문제-원인-해결의 뼈대가 갖추어져 있는가",
+          "anchors": {
+            "90_100": "도입·전개·마무리의 역할 분담이 명확하고 균형이 잡힘",
+            "70_88": "흐름은 있으나 결론이 약하거나 도입부가 장황함",
+            "0_69": "구조 없이 생각나는 대로 나열되어 있음"
+          }
+        },
+        {
+          "id": "ls_2_paragraph_cohesion",
+          "name": "문단 응집력과 전환 연결성",
+          "weight_in_category": 0.3,
+          "default_checked": true,
+          "description": "한 문단이 하나의 소주제를 다루며 문단 간 인과·대조·추가 전환이 자연스러운가",
+          "anchors": {
+            "90_100": "문단 구분이 정확하고 전환어·지시어로 매끄럽게 이어짐",
+            "70_88": "문단은 나뉘어 있으나 전환이 다소 급작스러움",
+            "0_69": "단락 구분이 없거나 한 문단에 여러 주제가 뒤섞임"
+          }
+        },
+        {
+          "id": "ls_3_scannability",
+          "name": "시각적 구조화 (스캔 가능성)",
+          "weight_in_category": 0.35,
+          "default_checked": true,
+          "description": "소제목, 번호·글머리 목록, 핵심어 강조 등을 통해 빠르게 훑어볼 수 있는가",
+          "anchors": {
+            "90_100": "소제목과 목록이 적재적소에 배치되어 핵심이 한눈에 들어옴",
+            "70_88": "문단은 나뉘었으나 나열 항목이 줄글로 뭉쳐 있음",
+            "0_69": "벽돌 텍스트(Wall of text)로 정보 탐색이 어려움"
+          }
+        }
+      ]
+    },
+    {
+      "id": "evidence_persuasiveness",
+      "name": "3. 근거와 설득력",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ep_1_concrete_evidence",
+          "name": "구체적 수치·사례·출처 제시",
+          "weight_in_category": 0.55,
+          "default_checked": true,
+          "cap_rule": "비에세이 장르에서 수치·사례·검증 가능한 근거가 전혀 없으면 최대 70점 상한 적용",
+          "description": "주장을 뒷받침하는 정량 수치, 구체적 사례, 비교 데이터 또는 출처가 제시되었는가",
+          "anchors": {
+            "90_100": "검증 가능한 수치·사례·비교 기준이 구체적으로 제시됨",
+            "70_88": "사례나 근거가 언급되었으나 일반론 수준에 머무름",
+            "0_69": "구체적 근거 없이 주장과 감상만 반복됨 (최대 70점)"
+          }
+        },
+        {
+          "id": "ep_2_claim_grounding",
+          "name": "논리적 정합성과 비약 방지",
+          "weight_in_category": 0.45,
+          "default_checked": true,
+          "description": "제시된 근거가 결론을 타당하게 지지하며 과장·비약·모순이 없는가",
+          "anchors": {
+            "90_100": "근거에서 결론으로 이어지는 인과관계가 빈틈없음",
+            "70_88": "전반적으로 타당하나 일부 단정적 표현이 근거 범위를 넘어섬",
+            "0_69": "근거와 결론이 어긋나거나 과장된 홍보성 단정만 있음"
+          }
+        }
+      ]
+    },
+    {
+      "id": "audience_conciseness",
+      "name": "4. 독자 적합성과 간결성",
+      "default_weight": 0.25,
+      "subcriteria": [
+        {
+          "id": "ac_1_tone_consistency",
+          "name": "대상 독자 맞춤 어조 및 문체 일관성",
+          "weight_in_category": 0.45,
+          "default_checked": true,
+          "description": "목적과 독자층에 어울리는 어조를 유지하며 경어체/평서체 혼용이 없는가",
+          "anchors": {
+            "90_100": "독자 눈높이에 딱 맞는 어휘와 일관된 종결 어미를 유지함",
+            "70_88": "어조는 적절하나 어미가 간혹 혼용되거나 용어 난이도가 들쭉날쭉함",
+            "0_69": "공식 문서에 반말/경어체가 뒤섞이거나 대상 독자를 무시한 어조"
+          }
+        },
+        {
+          "id": "ac_2_density_no_fluff",
+          "name": "간결성과 정보 밀도",
+          "weight_in_category": 0.55,
+          "default_checked": true,
+          "description": "동어반복, 장황한 인사말, 의미 없는 미사여구 없이 문장 밀도가 높은가",
+          "anchors": {
+            "90_100": "모든 문장이 새로운 정보를 전달하며 군더더기가 없음",
+            "70_88": "유사한 의미의 문장이 1~2회 반복되거나 수식어가 다소 많음",
+            "0_69": "동어반복과 과장된 수식어('진짜 엄청 매우')가 전체의 상당 부분을 차지함"
+          }
+        }
+      ]
+    }
+  ],
+  "fun_criteria": [
+    {
+      "id": "fun_humor",
+      "name": "유머 감각",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "맥락을 해치지 않으면서 독자의 미소를 유발하는 재치 있는 비유나 유머가 살아있는가",
+      "anchors": {
+        "90_100": "주제와 절묘하게 어우러지는 위트로 글의 재미와 기억력을 크게 높임",
+        "60_89": "가벼운 유머 시도가 보이며 분위기가 부드러움",
+        "0_59": "유머 요소가 없거나 억지스러워 흐름을 방해함"
+      }
+    },
+    {
+      "id": "fun_gyeongsang_dialect",
+      "name": "경상도 사투리 구사력",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "경상도 방언 특유의 종결어미(-데이, -노, -가, -아이가, -기라)와 어휘(단디, 억수로, 마, 카노) 및 억양 리듬이 억지스럽지 않고 자연스러운가",
+      "anchors": {
+        "90_100": "어휘·어미·문맥이 실제 화자처럼 자연스럽고 생동감이 넘침",
+        "60_89": "사투리 키워드는 들어가 있으나 일부 표준어 어미와 어색하게 충돌함",
+        "0_59": "사투리 요소가 거의 없거나 고정관념적 흉내에 그침"
+      }
+    },
+    {
+      "id": "fun_drip_punchline",
+      "name": "드립력·펀치라인",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "기발한 반전, 밈/비유 활용, 읽고 나서 뇌리에 남는 한 방(펀치라인)이 있는가",
+      "anchors": {
+        "90_100": "공유하고 싶을 만큼 날카롭고 기억에 남는 펀치라인이 존재함",
+        "60_89": "무난한 비유는 있으나 강렬한 한 방은 부족함",
+        "0_59": "평범하고 예측 가능한 서술만 이어짐"
+      }
+    },
+    {
+      "id": "fun_storytelling_hook",
+      "name": "첫 문장 후킹력",
+      "separate_metric": true,
+      "default_checked": false,
+      "description": "첫 1~2문장만으로 독자의 호기심을 자극해 다음 문단을 읽게 만드는 흡인력이 있는가",
+      "anchors": {
+        "90_100": "질문·충격적 수치·생생한 장면으로 초반 3초 몰입을 완벽히 이끌어냄",
+        "60_89": "무난하게 시작하지만 스크롤을 멈추게 하는 힘은 보통 수준",
+        "0_59": "상투적인 인사나 배경 설명으로 지루하게 시작함"
+      }
+    }
+  ]
+}
+"""
+RUBRIC = json.loads(RUBRIC_JSON)
+RUBRIC_THRESHOLD = float(RUBRIC.get("pass_threshold") or 89.0)
+RUBRIC_VERSION = str(RUBRIC.get("version") or "2.0.0-calibrated")
+NON_ESSAY_GENRES = ("report", "blog", "marketing_copy")
+EVIDENCE_CAP = 70.0
+TONE_MIX_PENALTY = 15.0
+GENRE_ORDER = ("report", "blog", "essay", "marketing_copy")
+GENRE_LABELS = {k: v.get("label", k) for k, v in (RUBRIC.get("genre_presets") or {}).items()}
+PRESET_GENRE = {"columnist_builder": "essay", "newsletter_curator": "blog", "beginner_explainer": "blog"}
+
+_RUBRIC_SUBS = {}
+_RUBRIC_CATS = []
+for _cat in RUBRIC.get("standard_categories") or []:
+    _RUBRIC_CATS.append({"id": _cat["id"], "name": _cat.get("name", _cat["id"]),
+                         "default_weight": float(_cat.get("default_weight") or 0.0)})
+    for _sub in _cat.get("subcriteria") or []:
+        _RUBRIC_SUBS[_sub["id"]] = {
+            "id": _sub["id"], "name": _sub.get("name", _sub["id"]),
+            "category": _cat["id"], "weight": float(_sub.get("weight_in_category") or 0.0),
+            "description": _sub.get("description", ""),
+            "anchor": ((_sub.get("anchors") or {}).get("90_100") or ""),
+            "cap_rule": _sub.get("cap_rule", ""),
+        }
+_RUBRIC_FUN = {f["id"]: {"id": f["id"], "name": f.get("name", f["id"]),
+                         "description": f.get("description", ""),
+                         "anchor": ((f.get("anchors") or {}).get("90_100") or "")}
+               for f in RUBRIC.get("fun_criteria") or []}
+
+
+def rubric_default_state(preset_name: str | None = None) -> dict:
+    genre = PRESET_GENRE.get(str(preset_name or ""), "essay")
+    preset = (RUBRIC.get("genre_presets") or {}).get(genre) or {}
+    return {
+        "genre": genre,
+        "checked": list(preset.get("default_checked_subcriteria") or []),
+        "fun": [],
+        "overrides": {},
+    }
+
+
+def rubric_state(conn: sqlite3.Connection, persona: dict | None = None) -> dict:
+    state = _kv_get(conn, "rubric_state")
+    if not isinstance(state, dict) or not state.get("genre"):
+        # 읽기 경로에서는 쓰지 않는다(잠금 방지). 저장은 /api/rubric POST 에서만.
+        return rubric_default_state((persona or {}).get("preset"))
+    state.setdefault("checked", [])
+    state.setdefault("fun", [])
+    state.setdefault("overrides", {})
+    known = {s for s in _RUBRIC_SUBS}
+    state["checked"] = [s for s in state["checked"] if s in known]
+    state["fun"] = [f for f in state["fun"] if f in _RUBRIC_FUN]
+    if not state["checked"]:
+        state["checked"] = list(((RUBRIC.get("genre_presets") or {}).get(state["genre"]) or {})
+                                .get("default_checked_subcriteria") or [])
+    return state
+
+
+def rubric_weights(state: dict) -> dict:
+    """장르 가중치 + 체크 상태 → 대분류·소항목 유효 가중치(합 1.0)."""
+    preset = (RUBRIC.get("genre_presets") or {}).get(state.get("genre")) or {}
+    genre_weights = preset.get("category_weights") or {}
+    checked = set(state.get("checked") or [])
+    cats: dict[str, dict] = {}
+    for cat in _RUBRIC_CATS:
+        subs = [s for s in _RUBRIC_SUBS.values() if s["category"] == cat["id"] and s["id"] in checked]
+        if not subs:
+            continue
+        total = sum(s["weight"] for s in subs) or 1.0
+        cats[cat["id"]] = {
+            "name": cat["name"],
+            "genre_weight": float(genre_weights.get(cat["id"], cat["default_weight"]),
+            ),
+            "subweights": {s["id"]: round(s["weight"] / total, 6) for s in subs},
+            "excluded": [s["id"] for s in _RUBRIC_SUBS.values()
+                         if s["category"] == cat["id"] and s["id"] not in checked],
+        }
+    raw = {cid: info["genre_weight"] for cid, info in cats.items()}
+    total_weight = sum(raw.values()) or 1.0
+    for cid in cats:
+        cats[cid]["weight"] = round(raw[cid] / total_weight, 6)
+    return {
+        "categories": cats,
+        "category_weights": {cid: info["weight"] for cid, info in cats.items()},
+        "weight_sum": round(sum(info["weight"] for info in cats.values()), 6),
+        "checked": [s for s in _RUBRIC_SUBS if s in checked],
+        "fun": list(state.get("fun") or []),
+    }
+
+
+def rubric_prompt(state: dict, compact: bool = False) -> str:
+    """체크된 항목만 골라 평가·생성 프롬프트 블록으로 조립한다.
+
+    compact=True 는 10초 예산 안에서 호출되는 미니앱용 — 항목 설명을 빼고 90_100 기준과
+    사용자 지정 프롬프트만 남겨 프롬프트를 줄인다.
+    """
+    weights = rubric_weights(state)
+    lines = [f"[표준 평가 루브릭 v{RUBRIC_VERSION} · 통과 기준 {RUBRIC_THRESHOLD:.1f}점]",
+             f"- 장르: {GENRE_LABELS.get(state.get('genre'), state.get('genre'))}"]
+    lines.append("- 대분류 가중치: " + ", ".join(f"{info['name']} {info['weight']:.2f}" for info in weights["categories"].values()))
+    for cid, info in weights["categories"].items():
+        lines.append(f"\n{info['name']} (대분류 비중 {info['weight']:.2f})")
+        for sub_id, sw in info["subweights"].items():
+            sub = _RUBRIC_SUBS[sub_id]
+            override = (state.get("overrides") or {}).get(sub_id)
+            lines.append(f"- [{sub_id}] {sub['name']} (비중 {sw:.2f})")
+            if override:
+                lines.append(f"  · 항목 프롬프트(사용자 지정): {override}")
+            elif not compact:
+                lines.append(f"  · 기준: {sub['description']}")
+            if sub["anchor"]:
+                lines.append(f"  · 90_100: {sub['anchor']}")
+            if sub["cap_rule"] and state.get("genre") in NON_ESSAY_GENRES:
+                lines.append(f"  · 상한 규칙: {sub['cap_rule']}")
+    if state.get("fun"):
+        lines.append("\n[선택형 재미/스타일 항목 — 표준 점수에 합산하지 않고 fun_scores 로 분리]")
+        for fun_id in state["fun"]:
+            fun = _RUBRIC_FUN[fun_id]
+            override = (state.get("overrides") or {}).get(fun_id)
+            lines.append(f"- [{fun_id}] {fun['name']}: {override or fun['description']}")
+    lines.append("\n[금지 규칙]")
+    lines.append("- 문장이 매끄럽다는 이유만으로 90점 이상을 주지 않는다(Anti-Inflation).")
+    if state.get("genre") in NON_ESSAY_GENRES:
+        lines.append(f"- 비에세이 무근거면 ep_1_concrete_evidence 최대 {EVIDENCE_CAP:.0f}점.")
+        lines.append(f"- 보고서에서 경어체(-습니다)와 평서체(-한다) 혼용 시 ac_1 최소 {TONE_MIX_PENALTY:.0f}점 감점.")
+    lines.append("- 모호한 완충어('어쩌면','사실상','매우','진짜') 반복 시 cr_3·ac_2 엄격 감점.")
+    return "\n".join(lines)
+
+
+_RUBRIC_FIXES = {
+    "cr_1_core_message": "첫 두 문장 안에 이 글의 결론 한 문장을 먼저 박아라.",
+    "cr_2_sentence_rhythm": "80자 넘는 문장을 둘로 끊어라.",
+    "cr_3_vocabulary_precision": "'어쩌면·사실상·매우·진짜'를 지우고 숫자·고유명사로 바꿔라.",
+    "ls_1_macro_outline": "도입-전개-마무리 역할을 다시 나눠라.",
+    "ls_2_paragraph_cohesion": "문단마다 소주제 하나만 남기고 연결어를 넣어라.",
+    "ls_3_scannability": "핵심 비교·목록을 소제목이나 번호로 끊어라.",
+    "ep_1_concrete_evidence": "실명·시기·수치가 붙은 사례를 최소 1건 넣어라.",
+    "ep_2_claim_grounding": "근거가 지지하지 않는 단정을 지우고 인과를 한 단계씩 적어라.",
+    "ac_1_tone_consistency": "경어체와 평서체 중 하나로 통일해라.",
+    "ac_2_density_no_fluff": "같은 뜻 반복과 수식어를 덜어내라.",
+}
+
+
+def rubric_evaluate(state: dict, text: str) -> dict:
+    """결정론 채점 — 같은 글이면 언제나 같은 점수(초안 직후 표시용)."""
+    rep = lint_text(text)
+    body = text or ""
+    sentences = [x for x in SENTENCE_RE.findall(body) if x.strip()]
+    paras = [p for p in re.split(r"\n\s*\n", body) if p.strip()]
+    lens = [len(x) for x in sentences] or [0]
+    avg = sum(lens) / len(lens)
+    numbers = len(FIGURE_RE.findall(body))
+    years = len(YEAR_RE.findall(body))
+    honorific = len(re.findall(r"(습니다|입니다|합니다|됩니다|해주세요|해 주세요)", body))
+    plain = len(re.findall(r"(한다|이다|된다|있다|없다|밝혔다|적었다|말했다)(?=[\s.!?]|$)", body))
+    fillers = sum(body.count(w) for w in ("어쩌면", "사실상", "매우", "진짜", "약간", "아마"))
+    bullets = len(re.findall(r"(?m)^\s*(?:[-*•]|\d+[.)])\s", body))
+    headings = len(re.findall(r"(?m)^\s*#{1,4}\s", body))
+    connectors = sum(body.count(c) for c in ("그러나", "하지만", "반면", "따라서", "그래서", "즉", "예를 들어", "결국"))
+    repeated = 0
+    seen = set()
+    for sent in sentences:
+        key = re.sub(r"\s", "", sent)[:40]
+        if key and key in seen:
+            repeated += 1
+        seen.add(key)
+
+    has_evidence = numbers >= 1
+    subs = {
+        "cr_1_core_message": 94 if (paras and (numbers or years) and len(paras[0]) < 320) else 82 if paras else 40,
+        "cr_2_sentence_rhythm": 94 if 25 <= avg <= 75 else 84 if avg <= 95 else 70,
+        "cr_3_vocabulary_precision": max(0, 94 - fillers * 7),
+        "ls_1_macro_outline": 94 if len(paras) >= 5 else 84 if len(paras) >= 3 else 66,
+        "ls_2_paragraph_cohesion": 92 if connectors >= 3 and len(paras) >= 4 else 80 if connectors else 66,
+        "ls_3_scannability": (88 if bullets or headings else 85) if state.get("genre") == "essay" else (94 if bullets or headings else 72),
+        "ep_1_concrete_evidence": 92 if numbers >= 2 and years else 86 if numbers else 62 if years else 40,
+        "ep_2_claim_grounding": max(0, 92 - len(rep.get("hype_hits") or []) * 9),
+        "ac_1_tone_consistency": 60 if (honorific and plain) else 92,
+        "ac_2_density_no_fluff": max(0, 94 - repeated * 8 - fillers * 4 - len(rep.get("hype_hits") or []) * 5),
+    }
+    if state.get("genre") in NON_ESSAY_GENRES and not has_evidence:
+        subs["ep_1_concrete_evidence"] = min(subs["ep_1_concrete_evidence"], EVIDENCE_CAP)
+    if state.get("genre") == "report" and honorific and plain:
+        subs["ac_1_tone_consistency"] = max(0, subs["ac_1_tone_consistency"] - TONE_MIX_PENALTY)
+
+    weights = rubric_weights(state)
+    cat_out, total, deductions = {}, 0.0, []
+    for cid, info in weights["categories"].items():
+        subtotal, sub_out = 0.0, {}
+        for sub_id, sw in info["subweights"].items():
+            score = max(0, min(100, subs.get(sub_id, 0)))
+            subtotal += sw * score
+            sub_out[sub_id] = {"score": round(score, 2), "weight": sw,
+                               "improvement": _RUBRIC_FIXES.get(sub_id, "") if score < RUBRIC_THRESHOLD else ""}
+            if score < RUBRIC_THRESHOLD:
+                deductions.append((info["weight"] * sw * (100 - score), sub_id))
+        cat_out[cid] = {"name": info["name"], "score": round(subtotal, 2), "weight": info["weight"], "subcriteria": sub_out}
+        total += info["weight"] * subtotal
+    total = round(total, 2)
+    verdict = "PASS" if total >= RUBRIC_THRESHOLD else "FAIL"
+    deductions.sort(reverse=True)
+    return {
+        "genre": state.get("genre"), "rubric_version": RUBRIC_VERSION,
+        "category_scores": cat_out, "standard_total_score": total,
+        "pass_threshold": RUBRIC_THRESHOLD, "verdict": verdict,
+        "gap_to_pass": round(max(0.0, RUBRIC_THRESHOLD - total), 2),
+        "fun_scores": {}, "priority_fixes": [
+            f"{sub_id}: {_RUBRIC_FIXES.get(sub_id, '')}" for _p, sub_id in deductions[:3]
+        ] if verdict == "FAIL" else [],
+        "signals": {"numbers": numbers, "years": years, "fillers": fillers, "paragraphs": len(paras),
+                    "sentences": len(sentences), "tone_mixed": bool(honorific and plain),
+                    "has_evidence": has_evidence},
+    }
+
+
+def rubric_view(state: dict) -> dict:
+    """셋팅 화면에 그릴 정보 — 장르·항목·프롬프트·현재 가중치."""
+    weights = rubric_weights(state)
+    genres = []
+    for key in GENRE_ORDER:
+        preset = (RUBRIC.get("genre_presets") or {}).get(key) or {}
+        genres.append({
+            "key": key, "label": GENRE_LABELS.get(key, key),
+            "category_weights": preset.get("category_weights") or {},
+            "default_checked": preset.get("default_checked_subcriteria") or [],
+            "recommended_fun": preset.get("recommended_fun_criteria") or [],
+        })
+    categories = []
+    for cat in _RUBRIC_CATS:
+        subs = []
+        for sub in [s for s in _RUBRIC_SUBS.values() if s["category"] == cat["id"]]:
+            subs.append({
+                "id": sub["id"], "name": sub["name"],
+                "checked": sub["id"] in state.get("checked", []),
+                "description": sub["description"], "anchor": sub["anchor"],
+                "override": (state.get("overrides") or {}).get(sub["id"], ""),
+                "cap_rule": sub["cap_rule"] if state.get("genre") in NON_ESSAY_GENRES else "",
+                "weight": weights["categories"].get(cat["id"], {}).get("subweights", {}).get(sub["id"], 0.0),
+            })
+        categories.append({"id": cat["id"], "name": cat["name"],
+                           "weight": weights["categories"].get(cat["id"], {}).get("weight", 0.0),
+                           "subcriteria": subs})
+    fun = [{
+        "id": f["id"], "name": f["name"], "description": f["description"],
+        "checked": f["id"] in state.get("fun", []),
+        "recommended": f["id"] in (((RUBRIC.get("genre_presets") or {}).get(state.get("genre")) or {}).get("recommended_fun_criteria") or []),
+        "override": (state.get("overrides") or {}).get(f["id"], ""),
+    } for f in _RUBRIC_FUN.values()]
+    return {
+        "version": RUBRIC_VERSION, "pass_threshold": RUBRIC_THRESHOLD,
+        "state": {"genre": state.get("genre"), "checked": state.get("checked", []),
+                  "fun": state.get("fun", []), "overrides": state.get("overrides") or {}},
+        "genres": genres, "categories": categories, "fun_criteria": fun,
+        "category_weights": weights["category_weights"], "weight_sum": weights["weight_sum"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# 라우트: 초안 작성 (전속 칼럼니스트)
+# ---------------------------------------------------------------------------
+
+DRAFT_RULES = (
+    "1) 첫 문단에서 가장 날카로운 핵심 주장 하나를 세워라.\n"
+    "2) 유명 클리셰(스티브 잡스·코닥·타이타닉 등) 대신 실명·사건명·시기가 확인되는 현장 실패담·실증 사례를 쓴다.\n"
+    "3) '~가 아니라/~때문이 아니다' 대비 구문, 과장 형용사, 어디에나 붙는 일반론을 쓰지 않는다.\n"
+    "4) 명확한 입장 뒤에는 가장 강력한 반론 하나를 붙이고, 그 반론의 근거를 사실로 적는다.\n"
+    "5) 질문·교훈·요약·여운으로 끝내지 않는다. 마지막 문단은 확인된 사실과 반론의 근거로 닫고, '~해야 한다/~할 필요가 있다' 식의 처방·당부로 끝내지 않는다. 질문은 초안에 넣지 않는다.\n"
+    "6) 불릿·소제목·머리말 없이 문단만으로 된 에세이. 6~9문단, 한국어 900~1400자.\n"
+    "7) 아래 재료에 없는 사실·수치·인물·인용을 만들어 내지 않는다. 재료가 비면 그 문장을 쓰지 않는다.\n"
+    "8) 출력 전 스스로 검수한다: 금지 구문·클리셰·일반론·질문형 결말·과장 형용사가 있으면 고친다."
+)
+
+
+def build_draft_prompt(item: dict, eff: dict, angle: dict | None, note: str,
+                       directive: str, rejected_keywords: list[str], rubric_block: str = "") -> str:
+    facts = item.get("facts") or []
+    claims = item.get("claims") or []
+    counter = item.get("counterargument") or {}
+    questions = item.get("questions") or []
+
+    fact_lines = []
+    for i, f in enumerate(facts, start=1):
+        bits = [f.get("period"), f.get("person"), f.get("event_name")]
+        line = f"F{i}. " + " · ".join(str(b) for b in bits if b)
+        if f.get("figure"):
+            line += f" — {f['figure']}"
+        if f.get("quote"):
+            line += f" / 인용 “{f['quote']}”"
+        if f.get("source_url"):
+            line += f" ({f['source_url']})"
+        fact_lines.append(line)
+
+    claim_lines = [
+        f"C{i}. [{c.get('status', 'vague')}] {c.get('text', '')}"
+        for i, c in enumerate(claims, start=1) if str(c.get("text") or "").strip()
+    ]
+
+    angle_line = "(없음)"
+    if angle:
+        angle_line = f"{angle.get('id')} · {angle.get('key')} — {angle.get('title')}"
+        if angle.get("gist"):
+            angle_line += f": {angle['gist']}"
+
+    return (
+        "당신은 오직 한 사람(아래 독자층의 칼럼니스트)만을 위해 글을 쓰는 '전속 칼럼니스트'다.\n"
+        "아래 재료로 칼럼 초안 한 편을 한국어로 써라. 재료는 이미 선별된 글감이다.\n\n"
+        f"[편집 설정]\n- 프리셋: {eff['name']} ({eff['label']})\n- 독자층: {eff['audience']}\n- 톤: {eff['tone']}\n"
+        f"- 금지 구문: {', '.join(eff['banned_phrases']) or '(없음)'}\n"
+        f"- 각도 스타일: {', '.join(eff['angle_styles'])}\n"
+        + (f"- 영구 제외 키워드: {', '.join(rejected_keywords)}\n" if rejected_keywords else "")
+        + (f"[편집 지침]\n{directive}\n\n" if directive and not directive.startswith("_") else "")
+        + (f"[이 글을 채점할 루브릭 — 체크된 항목만]\n{rubric_block}\n\n" if rubric_block else "")
+        + f"[전속 칼럼니스트 규칙]\n{DRAFT_RULES}\n\n"
+        f"[이 글에서 택한 각도]\n{angle_line}\n"
+        f"[작가 메모 (주관식)]\n{note or '(없음)'}\n\n"
+        f"[글감]\n제목: {item.get('title')}\n출처: {item.get('source') or '(미상)'}\n발행일: {item.get('published_at') or '(미상)'}\n"
+        + (f"원래 선별 사유(참고): {item.get('reason')}\n" if item.get("reason") else "")
+        + "\n[팩트]\n" + ("\n".join(fact_lines) or "(없음 — 원문에서 확인되는 것만 쓰고 사례는 만들지 말 것)")
+        + "\n\n[주장]\n" + ("\n".join(claim_lines) or "(없음)")
+        + "\n\n[반론]\n" + ((counter.get("text") or "(없음 — 재료로 만들 수 있는 가장 강한 반론 하나를 세우고 근거를 적을 것)"))
+        + "\n\n[질문 3개 (답을 초안에 직접 쓰지 말고, 답할 재료로만 쓸 것)]\n"
+        + ("\n".join(f"Q{i}. {q}" for i, q in enumerate(questions, start=1)) or "(없음)")
+        + "\n\n[원문]\n" + (item.get("body") or "(없음)")[:3000]
+        + "\n\n출력: 초안 본문만. 제목 줄·머리말·설명·JSON·불릿 없이 문단으로만 써라."
+    )
+
+
+def enrich_forced_pack(api_key: str, item: dict, eff: dict) -> tuple[dict, str]:
+    """임의 선별 시 키가 있을 때만 각도·질문을 Gemini로 보강 (실패하면 호출부가 기본값 유지)."""
+    styles = list(eff.get("angle_styles") or [])[:3]
+    prompt = (
+        "다음 원문에서 칼럼 첫 문단 각도 3개와 작가 발화 유도 질문 3개를 뽑아 JSON만 반환하라.\n"
+        f"각도 키는 이 중에서: {', '.join(ANGLE_STYLES.keys())}\n"
+        f"선호 스타일(1·2·3 순서): {', '.join(styles)}\n"
+        '스키마: {"angles":[{"id":1,"key":"","title":"15자 이내 라벨","gist":"한두 문장"}],"questions":["질문","질문","질문"]}\n'
+        f"원문 제목: {item.get('title')}\n원문:\n{(item.get('body') or '')[:2500]}"
+    )
+    txt, model_used = gemini_generate(api_key, prompt, deadline_seconds=5.0, max_tokens=768)
+    out = parse_gemini_json(txt)
+    angles = normalize_angles(out.get("angles"), eff)
+    questions = [str(q).strip() for q in (out.get("questions") or []) if str(q).strip()][:3]
+    while len(questions) < 3:
+        questions.append(FORCED_DEFAULT_QUESTIONS[len(questions) % len(FORCED_DEFAULT_QUESTIONS)])
+    return {"angles": angles, "questions": questions}, model_used
+
+
+@app.post("/api/draft")
+def api_draft():
+    data = request.get_json(silent=True) or {}
+    eid = str(data.get("event_id") or "").strip()
+    note = str(data.get("note") or "")[:300]
+    conn = get_db()
+    try:
+        items = _kv_get(conn, "items", {})
+        if eid not in items:
+            return jsonify(ok=False, code="not_found", error=f"{eid or 'event_id'} 항목이 선별함에 없습니다."), 404
+        history = _kv_get(conn, "history", [])
+        presets = _kv_get(conn, "presets", {})
+        persona = _kv_get(conn, "persona", {})
+        eff = effective_config(presets, persona, persona.get("preset"))
+        snap = compute_snapshot(history)
+
+        item = dict(items[eid])
+        forced_rec = (snap.get("forced") or {}).get(eid)
+        if forced_rec and item.get("verdict") == "SILENT":
+            item.update(forced_pack_for(item, eff, forced_rec))
+            item["verdict"] = "ADOPT"
+        if item.get("verdict") == "SILENT":
+            return jsonify(ok=False, code="silent",
+                           error="침묵 처리된 글감입니다. 펼쳐서 [임의 선별]을 먼저 눌러 주세요."), 400
+
+        angles = item.get("angles") or []
+        if not angles:
+            return jsonify(ok=False, code="no_angle", error="이 글감에는 각도가 없습니다. 임의 선별로 각도를 열어 주세요."), 400
+        try:
+            angle_id = int(data.get("angle_id") or (snap.get("approvals", {}).get(eid, {}) or {}).get("angle_id") or angles[0].get("id") or 1)
+        except (TypeError, ValueError):
+            angle_id = int(angles[0].get("id") or 1)
+        angle = next((a for a in angles if int(a.get("id", 0)) == angle_id), angles[0])
+
+        key, _src = _resolve_key(data)
+        if not key:
+            return jsonify(ok=False, code="no_key",
+                           error="Gemini API 키가 없습니다. ⚙ 설정에서 키를 넣으면 초안이 자동으로 써집니다."), 400
+
+        rstate = rubric_state(conn, persona)
+        prompt = build_draft_prompt(
+            item, eff, angle, note,
+            directive_text(snap["rejected_angles"]),
+            persona.get("rejected_keywords") or [],
+            rubric_block=rubric_prompt(rstate, compact=True),
+        )
+        started = time.time()
+        try:
+            content, model_used = gemini_generate(
+                key, prompt, deadline_seconds=8.8, max_tokens=2048, json_mode=False, temperature=0.55,
+            )
+        except Exception as exc:
+            return jsonify(ok=False, code="gemini_failed",
+                           error=f"Gemini 호출 실패: {exc}. 잠시 후 다시 시도해 주세요."), 502
+        elapsed_ms = int((time.time() - started) * 1000)
+
+        content = content.strip()
+        content = re.sub(r"^```[a-zA-Z]*\s*", "", content)
+        content = re.sub(r"```$", "", content).strip()
+        if len(content) < 40:
+            return jsonify(ok=False, code="empty_draft", error="초안이 비어 나왔습니다. 다시 시도해 주세요."), 502
+        if len(content) > 8000:
+            content = content[:8000]
+
+        title = str(item.get("title") or "(제목 없음)")[:90]
+        angle_label = f"{angle.get('id')} · {angle.get('title') or angle.get('key')}"
+        if note:
+            angle_label += f" · {note[:40]}"
+        draft = save_draft(conn, eid, title, angle_label, content, model_used)
+        rubric_result = rubric_evaluate(rstate, content)
+        scores = _kv_get(conn, "draft_scores", {}) or {}
+        scores[draft["draft_id"]] = {
+            "verdict": rubric_result["verdict"], "total": rubric_result["standard_total_score"],
+            "gap": rubric_result["gap_to_pass"], "genre": rubric_result["genre"],
+            "priority_fixes": rubric_result["priority_fixes"][:3],
+        }
+        with conn:
+            _kv_set(conn, "draft_scores", scores)
+        verdict_bit = f" · 루브릭 {rubric_result['verdict']} {rubric_result['standard_total_score']:.1f}"
+        return jsonify(ok=True, draft=draft, model_used=model_used, elapsed_ms=elapsed_ms,
+                       content_len=len(content), drafts_count=len(list_drafts(conn)),
+                       rubric=rubric_result,
+                       message=f"초안을 초안함에 넣었습니다 ({model_used}, {elapsed_ms}ms){verdict_bit}")
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 라우트: analyze (Phase 1 게이트 → Gemini)
+# ---------------------------------------------------------------------------
+
+LOGIN_MARKERS = ("로그인이 필요", "로그인 후 이용", "sign in to continue", "log in to continue",
+                 "login required", "you must be logged in", "please log in", "계속하려면 로그인")
+UA = ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/124.0 Mobile Safari/537.36 ConstitutionalCuratorDesk/1.1")
+
+
+def _media_of(url: str) -> str:
+    host = (urlparse(url).netloc or "").lower()
+    if host.endswith("youtu.be") or "youtube.com" in host:
+        return "youtube"
+    if "threads.net" in host or "threads.com" in host:
+        return "threads"
+    if "github.com" in host:
+        return "github"
+    return "web"
+
+
+def _html_meta(html: str, *keys: str) -> str:
+    for key in keys:
+        for pattern in (
+            r'<meta[^>]+(?:property|name)\s*=\s*["\']' + re.escape(key) + r'["\'][^>]*content\s*=\s*["\']([^"\']*)["\']',
+            r'<meta[^>]+content\s*=\s*["\']([^"\']*)["\'][^>]*(?:property|name)\s*=\s*["\']' + re.escape(key) + r'["\']',
+        ):
+            found = re.search(pattern, html or "", re.I)
+            if found:
+                return html_lib.unescape(found.group(1)).strip()
+    return ""
+
+
+def _plain_html(html: str) -> str:
+    text = re.sub(r"(?is)<(script|style|noscript|svg|template|iframe|nav|header|footer|aside)[^>]*>.*?</\1>", " ", html or "")
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|li|h[1-6]|article|section)>", "\n", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = html_lib.unescape(text)
+    lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if len(ln) >= 2).strip()
+
+
+def _yt_video_id(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.netloc.endswith("youtu.be"):
+        return parsed.path.strip("/").split("/")[0]
+    q = re.search(r"[?&]v=([\w-]{6,})", url)
+    if q:
+        return q.group(1)
+    m = re.search(r"/(?:embed|shorts|live)/([\w-]{6,})", parsed.path)
+    return m.group(1) if m else ""
+
+
+def _yt_player(html: str) -> dict:
+    for marker in ("ytInitialPlayerResponse = ", 'window["ytInitialPlayerResponse"] = '):
+        idx = html.find(marker)
+        if idx == -1:
+            continue
+        start = html.find("{", idx)
+        depth = 0
+        for i in range(start, len(html)):
+            ch = html[i]
+            depth += 1 if ch == "{" else -1 if ch == "}" else 0
+            if depth == 0:
+                try:
+                    return json.loads(html[start:i + 1])
+                except Exception:
+                    break
+    return {}
+
+
+def _fetch_youtube(url: str, started: float, budget: float) -> dict:
+    vid = _yt_video_id(url)
+    if not vid:
+        return {"status": "fetch_failed", "media": "youtube", "note": "YouTube 영상 id 를 찾지 못했습니다."}
+    left = max(1.0, budget - (time.time() - started))
+    try:
+        resp = requests.get(f"https://www.youtube.com/watch?v={vid}&hl=ko",
+                            timeout=min(3.5, left), headers={"User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9"})
+    except Exception as exc:
+        return {"status": "fetch_failed", "media": "youtube", "note": f"유튜브 페이지를 읽지 못했습니다({type(exc).__name__})."}
+    html = resp.text[:400000]
+    player = _yt_player(html)
+    details = player.get("videoDetails") or {}
+    title = details.get("title") or _html_meta(html, "og:title")
+    tracks = (((player.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}).get("captionTracks") or [])
+    order = {"ko": 0, "ko-KR": 0, "en": 1, "en-US": 1}
+    tracks = sorted(tracks, key=lambda t: order.get(t.get("languageCode"), 9))
+    for track in tracks:
+        base = track.get("baseUrl") or ""
+        if not base:
+            continue
+        left = max(0.8, budget - (time.time() - started))
+        try:
+            cap = requests.get(base + "&fmt=json3", timeout=min(2.6, left), headers={"User-Agent": UA})
+        except Exception:
+            continue
+        payload = (cap.text or "").strip()
+        text = ""
+        if payload.startswith("{"):
+            try:
+                events = (json.loads(payload).get("events") or [])
+                text = re.sub(r"\s+", " ", " ".join("".join(str(s.get("utf8", "")) for s in ev.get("segs") or []) for ev in events)).strip()
+            except Exception:
+                text = ""
+        if not text:
+            pieces = re.findall(r"(?is)<text[^>]*>(.*?)</text>", payload)
+            text = re.sub(r"\s+", " ", " ".join(html_lib.unescape(re.sub(r"(?s)<[^>]+>", "", p)) for p in pieces)).strip()
+        if text:
+            return {"status": "ok", "media": "youtube", "title": title, "body": text,
+                    "method": f"youtube_captions:{track.get('languageCode')}", "note": ""}
+    return {"status": "no_captions", "media": "youtube", "title": title,
+            "note": "이 영상은 자막을 받지 못했습니다(무자막 또는 접근 제한). 본문을 붙여 넣어 주세요."}
+
+
+def _fetch_threads(html: str) -> dict:
+    texts = []
+    for raw in re.findall(r'"text"\s*:\s*"((?:[^"\\]|\\.){20,4000})"', html or ""):
+        try:
+            value = json.loads(f'"{raw}"').strip()
+        except Exception:
+            value = raw.strip()
+        if len(value) >= 20 and value not in texts:
+            texts.append(value)
+    desc = _html_meta(html, "og:description", "description")
+    if desc and desc not in texts:
+        texts.insert(0, desc)
+    body = "\n\n".join(texts)
+    complete = not any(marker in body.lower() for marker in ("더 보기", "see more", "…더"))
+    return {"body": body, "complete": complete,
+            "note": "" if complete else "본문이 '더 보기'로 잘렸습니다. 전체 글은 본문을 붙여 넣어 주세요."}
+
+
+def _fetch_media(url: str, budget: float = 7.5) -> dict:
+    """URL 한 줄 → {status, media, title, body, method, note}. 10초 제한 안에서 시도한다."""
+    started = time.time()
+    media = _media_of(url)
+    if media == "youtube":
+        return _fetch_youtube(url, started, budget)
+    try:
+        resp = requests.get(url, timeout=min(4.0, budget), headers={
+            "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+    except requests.Timeout:
+        return {"status": "fetch_failed", "media": media, "note": "응답이 느립니다(시간 초과). 본문을 붙여 넣어 주세요."}
+    except Exception as exc:
+        return {"status": "fetch_failed", "media": media, "note": f"가져오지 못했습니다({type(exc).__name__})."}
+    lowered = (resp.text or "")[:20000].lower()
+    if resp.status_code in (401, 403, 429, 451) or any(m in lowered for m in LOGIN_MARKERS):
+        return {"status": "fetch_blocked", "media": media,
+                "note": "로그인 벽 또는 차단입니다. 본문을 붙여 넣으면 그대로 분석합니다."}
+    if resp.status_code >= 400:
+        return {"status": "fetch_failed", "media": media, "note": f"HTTP {resp.status_code} — 본문을 붙여 넣어 주세요."}
+    html = resp.text or ""
+    title = _html_meta(html, "og:title", "twitter:title")
+    if not title:
+        m = re.search(r"(?is)<title[^>]*>(.*?)</title>", html)
+        if m:
+            title = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"(?s)<[^>]+>", " ", m.group(1)))).strip()
+    published = _html_meta(html, "article:published_time", "published_time", "datePublished")
+    pub = re.match(r"(\d{4})-(\d{2})-(\d{2})", published or "")
+    info = {"status": "ok", "media": media, "title": title,
+            "published_at": f"{pub.group(1)}-{pub.group(2)}-{pub.group(3)}" if pub else "",
+            "method": f"{media}_html"}
+    if media == "threads":
+        info.update(_fetch_threads(html))
+        return info
+    body = ""
+    article = re.search(r"(?is)<article[^>]*>(.*?)</article>", html)
+    if article and len(_plain_html(article.group(1))) >= 200:
+        body = _plain_html(article.group(1))
+    if not body:
+        body = _plain_html(html)
+    desc = _html_meta(html, "og:description", "description")
+    if len(body) < 200:
+        info["note"] = "본문이 짧습니다(JS 렌더링 가능). 본문을 붙여 넣으면 더 정확합니다."
+        if desc and len(desc) > len(body):
+            body = desc
+    if media == "github":
+        info["method"] = "github_html"
+    info["body"] = body
+    return info
+
+
+def _fetch_url_text(url: str) -> tuple[str, str]:  # 하위 호환(예전 호출부)
+    info = _fetch_media(url)
+    return info.get("title", ""), info.get("body", "")
+
+
+def phase1_gate(event: dict, eff: dict, items: dict, ledger: list, snap: dict) -> dict:
+    text = f"{event.get('title', '')}\n{event.get('body', '')}"
+    rep = lint_text(text, eff["banned_phrases"])
+    digest = content_hash(event)
+    primary_key = eff["angle_styles"][0] if eff["angle_styles"] else "core_claim"
+
+    # 1) 같은 원문 해시 / 같은 제목
+    for other_id, it in items.items():
+        if it.get("source_hash") and it.get("source_hash") == digest:
+            return {"proceed": False, "verdict": "SILENT_DUPLICATE", "reason": f"같은 원문 해시의 항목({other_id})",
+                    "detail": {"matched": other_id, "by": "content_hash"}, "lint": rep, "near_miss": False}
+    for other_id, it in items.items():
+        if it.get("title") and _norm_title(it["title"]) == _norm_title(event.get("title", "")):
+            return {"proceed": False, "verdict": "SILENT_DUPLICATE", "reason": f"같은 제목의 항목({other_id})",
+                    "detail": {"matched": other_id, "by": "title"}, "lint": rep, "near_miss": False}
+
+    # 2) 영구 거절 각도 / 영구 거절 키워드
+    if primary_key in snap["rejected_angles"]:
+        info = snap["rejected_angles"][primary_key]
+        return {"proceed": False, "verdict": "SILENT_REJECTED",
+                "reason": f"영구 거절 각도 '{primary_key}' 재유입({info['count']}회 거절)",
+                "detail": {"angle_key": primary_key, "rejected_events": info["events"]},
+                "lint": rep, "near_miss": True}
+    for kw in eff.get("rejected_keywords") or []:
+        if kw and kw in text:
+            return {"proceed": False, "verdict": "SILENT_REJECTED",
+                    "reason": f"영구 제외 키워드 '{kw}' 포함",
+                    "detail": {"keyword": kw}, "lint": rep, "near_miss": True}
+
+    # 3) 기발행 원장 중복 — 태그 일치 + 한국어 문자 n-gram 하이브리드
+    derived = derive_tags(text)
+    threshold = int(eff["selection_criteria"].get("duplicate_tag_threshold", 2))
+    boundary: list = []
+    if ledger:
+        article_for_sim = {"title": event.get("title", ""), "tags": derived, "claims": event.get("claims") or []}
+        matches = ledger_similarity(article_for_sim, ledger, threshold)
+        for m in matches:
+            if m["rule"] in ("tags+ngram", "ngram"):
+                return {"proceed": False, "verdict": "SILENT_DUPLICATE",
+                        "reason": similarity_reason(m),
+                        "detail": {"matched": m["id"], "by": m["rule"], "score": m["score"],
+                                   "title_similarity": m["title_similarity"],
+                                   "claim_similarity": m["claim_similarity"],
+                                   "overlap": m["tag_overlap"]},
+                        "lint": rep, "near_miss": False}
+        boundary = [m for m in matches if m["rule"] == "boundary"][:3]
+    for entry in ledger:
+        if entry.get("title") and _norm_title(entry["title"]) == _norm_title(event.get("title", "")):
+            return {"proceed": False, "verdict": "SILENT_DUPLICATE",
+                    "reason": f"기발행 {entry.get('id')} '{entry.get('title')}'와 같은 제목",
+                    "detail": {"matched": entry.get("id"), "by": "ledger_title"},
+                    "lint": rep, "near_miss": False}
+
+    # 4) 실증 부재
+    if not rep["has_evidence"]:
+        missing = []
+        if not rep["figures"]:
+            missing.append("수치")
+        if not rep["years"]:
+            missing.append("시기")
+        if not rep["orgs"]:
+            missing.append("실명 기관")
+        return {"proceed": False, "verdict": "SILENT_CONSTITUTION",
+                "reason": "실증 없음(" + "·".join(missing) + " 없음)",
+                "detail": {"missing": missing}, "lint": rep, "near_miss": False}
+
+    # 5) 클리셰·과장 남용 + 실증 약함
+    if len(rep["cliche_hits"]) >= 2 and rep["evidence_strength"] < 2:
+        return {"proceed": False, "verdict": "SILENT_CONSTITUTION",
+                "reason": "클리셰 남용(" + ", ".join(rep["cliche_hits"]) + ")",
+                "detail": {"cliche_hits": rep["cliche_hits"]}, "lint": rep, "near_miss": False}
+
+    # 6) 금지 구문 남용
+    if len(rep["banned_hits"]) + (1 if rep["contrast_count"] > 2 else 0) >= 2:
+        return {"proceed": False, "verdict": "SILENT_CONSTITUTION",
+                "reason": "금지 구문 남용(" + ", ".join(rep["banned_hits"] or ["대비 구문"]) + ")",
+                "detail": {"banned_hits": rep["banned_hits"], "contrast": rep["contrast_count"]},
+                "lint": rep, "near_miss": False}
+
+    return {"proceed": True, "verdict": "PROCEED", "reason": "코드 게이트 통과",
+            "detail": {"boundary": boundary} if boundary else {},
+            "lint": rep, "near_miss": False}
+
+
+def build_analysis_prompt(event: dict, eff: dict, ledger: list, rubric_block: str = "") -> str:
+    ledger_lines = []
+    for entry in ledger:
+        ledger_lines.append(
+            f"- {entry.get('id')} | {entry.get('title')} | tags={','.join(entry.get('tags') or [])} | {entry.get('thesis', '')}"
+        )
+    constitution = (
+        "1) 첫 문단에 가장 날카로운 핵심 주장 하나를 세울 수 있는 재료인가?\n"
+        "2) 유명 클리셰(스티브 잡스·코닥·타이타닉 등) 대신 실명·사건명·시기가 확인되는 현장 실패담·실증 사례가 있는가?\n"
+        "3) '~가 아니라' 대비 구문, 과장 형용사, 어디에나 붙는 일반론은 쓰지 않는다.\n"
+        "4) 명확한 입장 뒤에는 가장 강력한 반론 하나를 반드시 붙인다.\n"
+        "5) 질문·교훈·여운으로 끝내지 않는다. 질문 3개는 작가 발화 유도용으로 분리한다."
+    )
+    return (
+        "당신은 한국어 칼럼니스트의 '자료 선별 비서'다. 대필가가 아니다.\n"
+        "아래 글감을 읽고 헌법과 편집 설정에 따라 판단해, 오직 JSON 객체 하나만 반환하라.\n\n"
+        f"[편집 설정]\n- 프리셋: {eff['name']} ({eff['label']})\n- 독자층: {eff['audience']}\n- 톤: {eff['tone']}\n"
+        f"- 최소 verified 팩트: {eff['selection_criteria']['min_verified_facts']}\n"
+        f"- 실명·시기 사례 필수: {eff['selection_criteria']['require_field_case']}\n"
+        f"- 금지 구문: {', '.join(eff['banned_phrases'])}\n"
+        f"- 각도 스타일(앞 3개를 1·2·3 순서로): {', '.join(eff['angle_styles'])}\n"
+        f"- 질문 개수: {eff['questions_per_pack']}\n\n"
+        f"[칼럼니스트 헌법]\n{constitution}\n\n"
+        + (f"[통합 평가 루브릭 — 체크된 항목]\n{rubric_block}\n\n" if rubric_block else "")
+        +
+        "[기발행 원장 — 논점이 겹치면 decision=SILENT_DUPLICATE, duplicate_of 에 id]\n"
+        + ("\n".join(ledger_lines) or "(없음)")
+        + "\n\n[작가의 이번 요청 한 줄]\n" + (event.get("request_line") or "(없음)")
+        + "\n\n[글감]\n"
+        f"제목: {event.get('title')}\n출처: {event.get('source')}\n발행일: {event.get('published_at')}\n"
+        f"본문:\n{event.get('body', '')[:3500]}\n\n"
+        "반환 JSON 스키마(키 이름 고정):\n"
+        "{\n"
+        '  "decision": "ADOPT | SILENT_DUPLICATE | SILENT_CONSTITUTION | UPDATE",\n'
+        '  "reason": "한 줄 한국어 사유",\n'
+        '  "duplicate_of": [],\n'
+        '  "facts": [{"person": "", "event_name": "", "period": "", "figure": "", "quote": "", "source_url": ""}],\n'
+        '  "claims": [{"text": "", "status": "verified | vague | unsupported", "evidence": [0]}],\n'
+        '  "angles": [{"id": 1, "key": "", "title": "짧은 라벨", "gist": "한두 문장"}, 3개 정확히],\n'
+        '  "counterargument": {"text": "가장 강한 반론", "coverage": "engaged | dodged | missing"},\n'
+        '  "questions": ["작가 발화를 끌어내는 질문", 3개 정확히],\n'
+        '  "ledger_refs": []\n'
+        "}\n"
+        "규칙: ADOPT 일 때 facts 는 원문의 실증을 2~4개로 정리하고, claims 는 원문의 핵심 주장을 2~4개로 나누어 각각 적어라. "
+        f"실명·시기·수치가 원문에 실제로 있는 주장은 verified 로 표시하며, verified 주장이 최소 {eff['selection_criteria']['min_verified_facts']}건 이상이어야 한다. "
+        "과장 형용사·클리셰·'~가 아니라' 대비 구문 금지. 원문 인용(quote)은 원문 언어 그대로. "
+        "decision 이 SILENT_* 이면 나머지는 빈 값이어도 된다. 각도 key 는 위 각도 스타일 목록에서 고른다. "
+        "ledger_refs 는 실제로 논점이 겹치는 기발행 id 가 있을 때만 적는다.\n"
+    )
+
+
+def normalize_angles(raw, eff: dict) -> list[dict]:
+    styles = eff["angle_styles"] or list(ANGLE_STYLES.keys())[:3]
+    out: list[dict] = []
+    if isinstance(raw, list):
+        for i, a in enumerate(raw[:3], start=1):
+            if isinstance(a, dict):
+                key = str(a.get("key") or (styles[i - 1] if i - 1 < len(styles) else "core_claim"))
+                if key not in ANGLE_STYLES:
+                    key = styles[i - 1] if i - 1 < len(styles) else "core_claim"
+                out.append({
+                    "id": i,
+                    "key": key,
+                    "title": str(a.get("title") or ANGLE_STYLES.get(key, key)),
+                    "gist": str(a.get("gist") or a.get("description") or ""),
+                })
+            elif isinstance(a, str):
+                key = styles[i - 1] if i - 1 < len(styles) else "core_claim"
+                out.append({"id": i, "key": key, "title": a[:60], "gist": a})
+    # 3개가 안 되면 스타일 라벨로 채운다
+    while len(out) < 3:
+        i = len(out) + 1
+        key = styles[i - 1] if i - 1 < len(styles) else "core_claim"
+        out.append({"id": i, "key": key, "title": ANGLE_STYLES.get(key, key), "gist": ""})
+    return out[:3]
+
+
+def normalize_facts(raw, default_url: str) -> list[dict]:
+    out = []
+    if isinstance(raw, list):
+        for f in raw[:8]:
+            if isinstance(f, dict):
+                out.append({
+                    "person": str(f.get("person") or ""),
+                    "event_name": str(f.get("event_name") or f.get("event") or ""),
+                    "period": str(f.get("period") or ""),
+                    "figure": str(f.get("figure") or ""),
+                    "quote": str(f.get("quote") or ""),
+                    "source_url": str(f.get("source_url") or default_url),
+                })
+    return out
+
+
+def normalize_claims(raw, facts: list[dict]) -> list[dict]:
+    out = []
+    if isinstance(raw, list):
+        for c in raw[:8]:
+            if isinstance(c, dict):
+                status = str(c.get("status") or "vague").lower()
+                if status not in ("verified", "vague", "unsupported"):
+                    status = "vague"
+                ev = c.get("evidence") or c.get("evidence_refs") or []
+                if not isinstance(ev, list):
+                    ev = []
+                ev = [int(x) for x in ev if isinstance(x, (int, float)) or (isinstance(x, str) and x.isdigit())]
+                out.append({"text": str(c.get("text") or ""), "status": status, "evidence": ev})
+    if not out and facts:
+        out.append({"text": facts[0].get("event_name") or "핵심 사실", "status": "verified", "evidence": [0]})
+    return out
+
+
+def normalize_counterargument(raw) -> dict:
+    if isinstance(raw, str):
+        return {"text": raw, "coverage": "missing"}
+    if isinstance(raw, dict):
+        cov = str(raw.get("coverage") or "missing").lower()
+        if cov not in ("engaged", "dodged", "missing"):
+            cov = "missing"
+        return {"text": str(raw.get("text") or ""), "coverage": cov}
+    return {"text": "", "coverage": "missing"}
+
+
+@app.post("/api/analyze")
+def api_analyze():
+    data = request.get_json(silent=True) or {}
+    title = str(data.get("title") or "").strip()
+    body = str(data.get("body") or "").strip()
+    url = str(data.get("url") or "").strip()
+    source = str(data.get("source") or "").strip()
+    published_at = str(data.get("published_at") or "").strip()
+    request_line = str(data.get("request_line") or "").strip()[:300]
+
+    fetch_info: dict = {}
+    if url and len(body) < 80:
+        info = _fetch_media(url)
+        fetch_info = {k: v for k, v in info.items() if k not in ("body",)}
+        if not title and info.get("title"):
+            title = str(info["title"])[:200]
+        if not published_at and info.get("published_at"):
+            published_at = str(info["published_at"])
+        fetched_body = str(info.get("body") or "")
+        if len(fetched_body) > len(body):
+            body = fetched_body[:6000]
+        if len(body) < 80:
+            note = info.get("note") or "본문을 가져오지 못했습니다."
+            code = {"fetch_blocked": "needs_paste", "no_captions": "needs_paste",
+                    "fetch_failed": "needs_paste"}.get(str(info.get("status")), "needs_paste")
+            return jsonify(ok=False, code=code, title=title, fetch=fetch_info,
+                           error=f"{note} 본문을 붙여 넣으면 이어서 분석합니다."), 400
+
+    if len(title) > 200:
+        title = title[:200]
+    if not title and body:
+        title = body[:60].strip() + ("…" if len(body) > 60 else "")
+    if not title or not body:
+        return jsonify(ok=False, code="bad_request", error="제목과 본문(또는 URL)을 입력해 주세요."), 400
+
+    if not source:
+        if url:
+            try:
+                source = urlparse(url).netloc or "URL"
+            except Exception:
+                source = "URL"
+        else:
+            source = "직접 입력"
+    if not published_at:
+        published_at = today_str()
+
+    conn = get_db()
+    try:
+        items = _kv_get(conn, "items", {})
+        history = _kv_get(conn, "history", [])
+        ledger = _kv_get(conn, "ledger", [])
+        presets = _kv_get(conn, "presets", {})
+        persona = _kv_get(conn, "persona", {})
+        seen = _kv_get(conn, "seen", {})
+        analyzed_log = _kv_get(conn, "analyzed_log", [])
+        seq_counter = int(_kv_get(conn, "seq_counter", 0) or 0)
+        eff = effective_config(presets, persona, persona.get("preset"))
+        snap = compute_snapshot(history)
+
+        # 새 이벤트 id: EV-3001 부터
+        nums = []
+        for eid in list(items.keys()) + list(seen.keys()):
+            m = re.fullmatch(r"EV-(\d+)", str(eid))
+            if m:
+                nums.append(int(m.group(1)))
+        next_num = max([3000] + nums) + 1
+        event_id = f"EV-{next_num}"
+
+        event = {
+            "event_id": event_id,
+            "type": "article",
+            "title": title,
+            "source": source,
+            "source_url": url,
+            "published_at": published_at,
+            "body": body[:8000],
+            "tags": derive_tags(f"{title}\n{body}"),
+            "request_line": request_line,
+        }
+        digest = content_hash(event)
+        now = now_iso()
+
+        gate = phase1_gate(event, eff, items, ledger, snap)
+        if not gate["proceed"]:
+            seq_counter += 1
+            item = {
+                "seq": seq_counter,
+                "event_id": event_id,
+                "title": title,
+                "source": source,
+                "source_url": url,
+                "published_at": published_at,
+                "body": body[:8000],
+                "tags": event["tags"],
+                "facts": [],
+                "claims": [],
+                "angles": [],
+                "counterargument": {"text": "", "coverage": "missing"},
+                "questions": [],
+                "ledger_refs": [],
+                "pack_id": None,
+                "pack_path": "",
+                "source_hash": digest,
+                "verdict": "SILENT",
+                "verdict_detail": gate["verdict"],
+                "reason": gate["reason"],
+                "gate": "phase1",
+                "near_miss": gate["near_miss"],
+                "lint": lint_summary(gate["lint"]),
+                "origin": "analyzed",
+                "created_at": now,
+                "model_used": "",
+                "request_line": request_line,
+                "fetch": fetch_info,
+            }
+            items[event_id] = item
+            seen[event_id] = {"content_hash": digest, "verdict": gate["verdict"], "at": now}
+            analyzed_log.append({"event_id": event_id, "at": now, "verdict": gate["verdict"],
+                                 "gate": "phase1", "gemini_called": False, "reason": gate["reason"]})
+            with conn:
+                _kv_set(conn, "items", items)
+                _kv_set(conn, "seen", seen)
+                _kv_set(conn, "analyzed_log", analyzed_log)
+                _kv_set(conn, "seq_counter", seq_counter)
+            view, vitem = find_view_item(event_id)
+            return jsonify(ok=True, verdict="SILENT", blocked=True, gemini_called=False,
+                           event_id=event_id, item=vitem, fetch=fetch_info,
+                           message=f"SILENT — {gate['reason']} (Gemini 호출 없음)")
+
+        # Phase 1 통과 → Gemini
+        key, key_src = _resolve_key(data)
+        if not key:
+            return jsonify(ok=False, code="no_key",
+                           error="Gemini API 키가 없습니다. ⚙ 설정 서랍에 키를 입력하거나(브라우저에만 저장) 서버 키를 확인하세요."), 400
+
+        prompt = build_analysis_prompt(event, eff, ledger, rubric_block=rubric_prompt(rubric_state(conn, persona), compact=True))
+        try:
+            txt, model_used = gemini_generate(key, prompt, deadline_seconds=9.2, max_tokens=2048)
+        except Exception as exc:
+            return jsonify(ok=False, code="gemini_failed",
+                           error=f"Gemini 호출 실패: {exc}. 잠시 후 다시 시도해 주세요."), 502
+
+        try:
+            out = parse_gemini_json(txt)
+        except Exception:
+            return jsonify(ok=False, code="gemini_parse",
+                           error="Gemini 응답을 JSON으로 해석하지 못했습니다. 다시 시도해 주세요."), 502
+
+        decision = str(out.get("decision") or "ADOPT").upper()
+        reason = str(out.get("reason") or "")
+        seq_counter += 1
+        base_item = {
+            "seq": seq_counter,
+            "event_id": event_id,
+            "title": title,
+            "source": source,
+            "source_url": url,
+            "published_at": published_at,
+            "body": body[:8000],
+            "tags": event["tags"],
+            "facts": [],
+            "claims": [],
+            "angles": [],
+            "counterargument": {"text": "", "coverage": "missing"},
+            "questions": [],
+            "ledger_refs": out.get("ledger_refs") or [],
+            "pack_id": None,
+            "pack_path": "",
+            "source_hash": digest,
+            "verdict": "SILENT",
+            "verdict_detail": decision,
+            "reason": reason,
+            "gate": "phase2",
+            "near_miss": False,
+            "lint": lint_summary(gate["lint"]),
+            "origin": "analyzed",
+            "created_at": now,
+            "model_used": model_used,
+            "request_line": request_line,
+            "fetch": fetch_info,
+        }
+
+        if decision in ("ADOPT", "UPDATE"):
+            facts = normalize_facts(out.get("facts"), url)
+            claims = normalize_claims(out.get("claims"), facts)
+            angles = normalize_angles(out.get("angles"), eff)
+            counter = normalize_counterargument(out.get("counterargument"))
+            questions_raw = out.get("questions") or []
+            questions = [str(q) for q in questions_raw if str(q).strip()][: max(3, eff["questions_per_pack"])]
+            while len(questions) < eff["questions_per_pack"]:
+                questions.append("이 재료에서 가장 먼저 독자에게 던질 질문은 무엇인가?")
+
+            # 산출물 검증 (원본 validate_pack 이식)
+            problems: list[str] = []
+            verified = sum(1 for c in claims if c.get("status") == "verified")
+            if verified < eff["selection_criteria"]["min_verified_facts"]:
+                problems.append(f"verified 주장 {verified}건 < 최소 {eff['selection_criteria']['min_verified_facts']}건")
+            if eff["selection_criteria"]["require_field_case"] and not any(f.get("person") and f.get("period") for f in facts):
+                problems.append("실명·시기 팩트 없음")
+            pack_text = "\n".join(
+                [title, counter.get("text", "")]
+                + [a.get("gist", "") for a in angles]
+                + questions
+                + [f"{f.get('person')} {f.get('event_name')} {f.get('figure')}" for f in facts]
+            )
+            rep2 = lint_text(pack_text, eff["banned_phrases"])
+            if rep2["banned_hits"]:
+                problems.append("금지 구문: " + ", ".join(rep2["banned_hits"]))
+            if rep2["hype_hits"]:
+                problems.append("과장 형용사: " + ", ".join(rep2["hype_hits"]))
+            if rep2["contrast_count"] > 2:
+                problems.append(f"대비 구문 과다({rep2['contrast_count']}회)")
+
+            if problems:
+                base_item["verdict"] = "SILENT"
+                base_item["verdict_detail"] = "SILENT_CONSTITUTION"
+                base_item["gate"] = "phase3"
+                base_item["reason"] = "산출물 검증 실패: " + "; ".join(problems)
+                base_item["validation_problems"] = problems
+                base_item["facts"] = facts
+                base_item["claims"] = claims
+                base_item["angles"] = angles
+                base_item["counterargument"] = counter
+                base_item["questions"] = questions
+            else:
+                base_item.update({
+                    "facts": facts,
+                    "claims": claims,
+                    "angles": angles,
+                    "counterargument": counter,
+                    "questions": questions,
+                    "pack_id": f"PACK-{event_id}",
+                    "pack_path": f"mini-app/{event_id}",
+                    "verdict": "ADOPT" if decision == "ADOPT" else "INVALIDATED",
+                    "verdict_detail": decision,
+                    "reason": reason or "Gemini 선별 통과",
+                })
+        else:
+            base_item["verdict"] = "SILENT"
+            base_item["verdict_detail"] = decision if decision.startswith("SILENT") else "SILENT_CONSTITUTION"
+            base_item["reason"] = reason or "기준 미달로 침묵"
+
+        items[event_id] = base_item
+        seen[event_id] = {"content_hash": digest, "verdict": base_item["verdict_detail"], "at": now}
+        analyzed_log.append({"event_id": event_id, "at": now, "verdict": base_item["verdict_detail"],
+                             "gate": base_item["gate"], "gemini_called": True, "model": model_used,
+                             "reason": base_item["reason"]})
+        with conn:
+            _kv_set(conn, "items", items)
+            _kv_set(conn, "seen", seen)
+            _kv_set(conn, "analyzed_log", analyzed_log)
+            _kv_set(conn, "seq_counter", seq_counter)
+
+        view, vitem = find_view_item(event_id)
+        return jsonify(
+            ok=True, verdict=base_item["verdict"], verdict_detail=base_item["verdict_detail"],
+            blocked=False, gemini_called=True, model_used=model_used,
+            event_id=event_id, item=vitem, fetch=fetch_info,
+            message=(f"{base_item['verdict']} — {base_item['reason']}"),
+        )
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    app.run(host="127.0.0.1", port=5055, debug=False)

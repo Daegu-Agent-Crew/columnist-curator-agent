@@ -31,9 +31,9 @@ SYSTEM_PROMPT = """당신은 한국어 칼럼니스트의 '자료 선별 비서'
 """
 
 
-def build_system_prompt(cfg: EffectiveConfig) -> str:
+def build_system_prompt(cfg: EffectiveConfig, rubric_block: str | None = None) -> str:
     rules = "\n".join(f"{i + 1}) {rule}" for i, rule in enumerate(CONSTITUTION))
-    return (
+    body = (
         SYSTEM_PROMPT
         + "\n현재 편집 설정(프리셋 + 개인 오버라이드):\n"
         + f"- 프리셋: {cfg.name} ({cfg.label})\n"
@@ -48,6 +48,14 @@ def build_system_prompt(cfg: EffectiveConfig) -> str:
         + rules
         + "\n"
     )
+    if rubric_block:
+        body += (
+            "\n이번 선별에는 아래 통합 평가 루브릭이 걸려 있다. "
+            "체크된 항목의 90_100 기준을 만족하는 재료인지, 금지 규칙을 어기는지 판단에 쓰라.\n"
+            + rubric_block
+            + "\n"
+        )
+    return body
 
 
 def build_task_prompt(event: dict[str, Any], cfg: EffectiveConfig) -> str:

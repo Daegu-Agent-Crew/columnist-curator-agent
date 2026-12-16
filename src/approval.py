@@ -99,7 +99,7 @@ def undo(root: Path, store: Store, event_id: str) -> dict[str, Any]:
     cancelled = {int(r.get("target_seq", -1)) for r in history if r["kind"] == "undo"}
     target = None
     for rec in reversed(history):
-        if rec["kind"] in ("approve", "reject") and str(rec.get("event_id")) == event_id:
+        if rec["kind"] in ("approve", "reject", "force") and str(rec.get("event_id")) == event_id:
             if int(rec.get("seq", -1)) not in cancelled:
                 target = rec
                 break
@@ -120,6 +120,47 @@ def undo(root: Path, store: Store, event_id: str) -> dict[str, Any]:
 
 def status(store: Store) -> Snapshot:
     return store.snapshot()
+
+
+def force_select(
+    root: Path,
+    store: Store,
+    event: dict[str, Any],
+    cfg: EffectiveConfig,
+) -> dict[str, Any]:
+    """침묵(SILENT) 판정 글에 대한 `임의 선별` — 작가가 직접 각도·질문을 연다.
+
+    미니앱의 `[임의 선별]` 버튼과 같은 동작이다. 게이트 판정을 뒤집지 않고
+    "작가가 직접 열었다"는 사실을 원장(history)에 `force` 로 남겨 `undo` 로 되돌릴 수 있게 한다.
+    """
+    from .agent.reference_reasoner import build_pack, classify_claims
+    from .gates.pre_filter import content_hash
+    from .pack import save_pack
+
+    event_id = str(event.get("event_id"))
+    claims = classify_claims(event)
+    digest = content_hash(event)
+    pack = build_pack(event, claims, cfg, digest, [])
+    md_path, _json_path = save_pack(
+        root, pack, event,
+        notes=["임의 선별: 작가가 침묵 판정을 뒤집고 직접 각도를 열었습니다(게이트 판정 자체는 유지)."],
+    )
+    store.append(
+        "force",
+        {
+            "event_id": event_id,
+            "pack_id": pack.event_id,
+            "source_hash": digest,
+            "pack_path": str(md_path.relative_to(root)),
+            "verified": sum(1 for c in claims if c.status.value == "verified"),
+        },
+    )
+    return {
+        "event_id": event_id,
+        "pack": pack,
+        "pack_path": str(md_path.relative_to(root)),
+        "verified": sum(1 for c in claims if c.status.value == "verified"),
+    }
 
 
 def needs_reapproval(snap: Snapshot, event_id: str) -> bool:

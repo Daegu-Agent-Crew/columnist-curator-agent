@@ -31,6 +31,31 @@ python -m src.cli replay --scenario all
 #   무료 티어 일일 한도를 넘겼다면 --model google_genai:gemini-3.5-flash 처럼 바꿔 쓴다.
 ```
 
+### URL 한 줄로 시작하기 (수집 → 판정)
+
+```bash
+python -m src.cli ingest https://example.com/article        # 표준 이벤트 JSON + 로컬 캐시
+python -m src.cli --offline run --event-id EV-ING-ab12cd34  # 캐시 이벤트로 판정(네트워크 없음)
+```
+
+일반 웹·GitHub·Threads 는 HTML 메타/내장 JSON 에서, YouTube 는 자막(없으면 `yt-dlp` 오디오 →
+Gemini 전사)에서 본문을 모은다. 로그인 벽은 `--cookies` 로 통과를 시도하고, 막히면 크래시 없이
+`FETCH_BLOCKED` 로 끝나 "본문을 붙여 넣으라"고 안내한다. 수집 결과는 `data/ingest_cache/` 에
+남아 `--offline` 재현에 그대로 쓰인다. 자세한 표는 [docs/ingest.md](docs/ingest.md).
+
+### 초안 + 루브릭 채점 (글 한 편)
+
+```bash
+python -m src.cli --offline draft EV-1001 --angle 2      # 결정론 초안 + 2.0.0-calibrated 채점
+python -m src.cli approve EV-1001 --angle 1              # 채택하면 초안까지 자동 작성
+python -m src.cli rubric show                            # 장르·체크박스·가중치 셋팅
+```
+
+`config/rubric_config.json`(통과 89.0점, 장르 4종, 소항목 10개 + 재미 4개 분리)이 기준이다.
+체크를 끄면 같은 대분류 안에서 가중치가 합 1.0 으로 재정규화되고, 체크된 항목의 `90_100` 앵커가
+초안 프롬프트에 그대로 들어간다. 비에세이 무근거는 `ep_1` 70점 상한(Cap Rule). 자세한 규칙과
+기존 프리셋·편집지침과의 관계는 [docs/rubric.md](docs/rubric.md).
+
 `--offline`은 LLM 자리에 **같은 도구를 호출하는 결정론적 기준 모델**을 꽂는다.
 그래프(`create_deep_agent`)·읽기 도구 4종·출력 스키마·게이트·승인 흐름은 두 모드가 완전히 동일하고,
 모델만 바뀐다. 그래서 키가 없어도 CI와 심사 재현이 100% 같은 결과를 낸다.
@@ -144,6 +169,10 @@ python -m src.cli undo    EV-1001                # 마지막 승인/거절 취�
 | `replay --scenario all\|s1..s5 [--interactive]` | 5대 시나리오 재생, `state/` 초기화 후 실행 |
 | `approve` / `reject` / `undo` | 승인·거절(단건/영구)·롤백 |
 | `preset list\|use\|show\|create\|edit\|chat` | 프리셋 선택·생성·수정 |
+| `ingest <URL> [--cookies F] [--stt] [--offline]` | URL 한 줄 수집 → 표준 이벤트 JSON + 캐시 |
+| `draft <id> [--angle N] [--genre G]` | 재료 팩으로 초안 작성 + 루브릭 채점 |
+| `force <id>` | 침묵(SILENT) 글에 `임의 선별` — 각도·질문 직접 열기(undo 가능) |
+| `rubric show\|use\|toggle\|fun\|prompt\|weights\|eval` | 평가 루브릭 셋팅·채점 |
 | `--offline` | API 키 없이 기준 모델로 실행 |
 | `--model provider:model` | 라이브 모델 지정 (`CCA_MODEL` 환경변수 대체) |
 
@@ -151,19 +180,25 @@ python -m src.cli undo    EV-1001                # 마지막 승인/거절 취�
 
 ```
 src/
-  gates/       pre_filter.py  Phase 1 코드 게이트 (중복·거절각도·실증·클리셰)
+  gates/       pre_filter.py  Phase 1 코드 게이트 (원장 유사도·거절각도·실증·클리셰)
                linter.py      한국어 Anti-Slop (금지 구문·과장·클리셰·실명/연도/수치 패턴)
+  ingest/      core.py        수집 오케스트레이션·캐시·이벤트 변환·오디오 전사
+               adapters.py    웹/GitHub/Threads/YouTube 수집기
+               http.py        urllib 가져오기 + cookies.txt
   tools/       workspace_tools.py  Deep Agents 읽기 도구 4종
   agent/       graph.py       create_deep_agent(...) + response_format=AgentOutput
                schemas.py     Claim / MaterialPack / AgentOutput
-               provider.py    라이브 모델 또는 결정론적 기준 모델
+               provider.py    라이브 모델(폴백 체인) 또는 결정론적 기준 모델
+               similarity.py  기발행 원장 문장 유사도(태그 + 한국어 2·3-gram)
+               writer.py      초안 프롬프트(루브릭 앵커 주입) + 초안 채점
                prompts.py     전속 칼럼니스트 헌법 + 시스템 프롬프트
+  rubric.py    통합 평가 루브릭 로드·검증·재정규화·채점
   pipeline.py  5단계 실행·검증·run 로그
   approval.py  승인/거절/undo 상태 전이
   preset_wizard.py  한 줄 → 프리셋 생성/수정 (부족할 때만 질문)
   pack.py      재료 팩 마크다운/JSON 저장
   cli.py       CLI 전부
-config/ presets 3종, persona.yaml, editorial_directive.md
+config/ presets 3종, persona.yaml, editorial_directive.md, rubric_config.json
 data/   published_ledger.jsonl, events_sample.jsonl, events_reject_followup.jsonl
 state/  history.jsonl(원장) + 파생 상태  (git 제외)
 runs/   실행 기록 JSONL (제출 시 채움)
@@ -176,7 +211,7 @@ runs/   실행 기록 JSONL (제출 시 채움)
 | 실제 유용성 30 | 거르고 남긴 재료 팩이 바로 글쓰기 슬롯으로 (`outputs/ready/*.json`) |
 | 판단 정확성 25 | 코드 게이트 + Claim Ledger(verified/vague/unsupported) + 침묵 사유 로그, S2·S3에서 산출물 0건 |
 | 작업 완수 20 | `create_deep_agent` + 읽기 도구 4종 필수 호출, CLI 한 줄 재현 |
-| 개인화 15 | 프리셋 3종 + `persona.yaml` 1줄 + 한 줄 프리셋 생성/수정 |
+| 개인화 15 | 프리셋 3종 + `persona.yaml` 1줄 + 한 줄 프리셋 생성/수정 + 루브릭 장르·체크박스·항목별 프롬프트 |
 | 통제·추적 10 | approve/reject/undo, `runs/<run_id>.jsonl`, `LANGSMITH_TRACING` 지원 |
 
 ## 알려진 한계
@@ -185,11 +220,18 @@ runs/   실행 기록 JSONL (제출 시 채움)
 - 한국어 실명·수치 린터는 정규식 휴리스틱 1차 필터다. 문맥 판정은 에이전트의 Claim Ledger가 맡는다.
 - `--offline` 기준 모델의 판단 규칙은 샘플에 붙은 `evidence_refs` 표기를 근거로 쓴다(재현용). 라이브 모드는 원문을 읽고 스스로 판정한다.
 - 샘플 이벤트 중 `synthetic: true`(S3, S5 보조 기사, EV-9001)는 재현용으로 만든 글이다. 나머지는 공개 자료에 근거했다(`data/README.md`).
+- Gemini 모델 가용성은 시점에 따라 바뀐다. 2026-12-17 실측에서 `gemini-flash-latest` 는
+  `gemini-3.8-flash` 별칭이 되었고 무료 티어 일일 20건이 차면 429 였다. 실측표와 폴백 체인은
+  [docs/model-bench.md](docs/model-bench.md). `CCA_MODEL`/`CCA_MODEL_CHAIN` 으로 바꿔 쓸 수 있다.
+- YouTube 자막(`timedtext`)은 이 실행 환경에서 빈 응답을 주기도 하고, `yt-dlp` 는 최근
+  YouTube 추출에 JS 런타임을 요구한다. 그래서 무자막 영상은 `NEEDS_STT` 또는 "본문을 붙여 넣으라"는
+  상태로 안전하게 내려간다([docs/ingest.md](docs/ingest.md)).
 
 ## 테스트
 
 ```bash
-pytest -q      # 33개: 게이트·린터 10, 시나리오 S1~S5·개인화 12, 프리셋 11
+pytest -q      # 111개: 게이트·린터 10, 시나리오 S1~S5·개인화 12, 프리셋 11,
+               #        원장 유사도 16, 수집 어댑터 26, 루브릭·초안 28, 모델 체인 8
 ```
 
 MIT License.

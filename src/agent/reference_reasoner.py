@@ -21,6 +21,12 @@ from .schemas import (
     EvidenceFact,
     MaterialPack,
 )
+from .similarity import (
+    DuplicateMatch,
+    find_boundary,
+    find_duplicates as similarity_find_duplicates,
+    rank_matches,
+)
 
 COVERAGE_LABEL = {"engaged": "다룸", "dodged": "회피", "missing": "빠뜨림"}
 
@@ -93,14 +99,21 @@ def classify_claims(article: dict[str, Any]) -> list[Claim]:
 
 def find_duplicates(
     article: dict[str, Any], ledger: list[dict[str, Any]], threshold: int
-) -> list[tuple[dict[str, Any], list[str]]]:
-    tags = set(article.get("tags") or [])
-    hits: list[tuple[dict[str, Any], list[str]]] = []
-    for entry in ledger:
-        overlap = sorted(tags & set(entry.get("tags") or []))
-        if len(overlap) >= max(1, threshold):
-            hits.append((entry, overlap))
-    return hits
+) -> list[DuplicateMatch]:
+    """기발행 원장 중복 판정 — 태그 일치 + 한국어 문자 n-gram 하이브리드.
+
+    완전히 같은 태그는 그대로 잡고, 태그 표기가 달라도 제목·주장 문장이
+    충분히 닮았으면 잡는다. 태그만 겹치고 문장이 다른 새 각도는 살린다.
+    자세한 규칙은 `similarity.py` 참고.
+    """
+    return similarity_find_duplicates(article, ledger, tag_threshold=threshold)
+
+
+def find_boundary_duplicates(
+    article: dict[str, Any], ledger: list[dict[str, Any]], threshold: int
+) -> list[DuplicateMatch]:
+    """경계역 후보 — 코드로 단정하지 않고 2차(LLM 논점 대조)로 넘길 목록."""
+    return find_boundary(article, ledger, tag_threshold=threshold)
 
 
 def _pick_facts(article: dict[str, Any], claims: list[Claim]) -> list[EvidenceFact]:
@@ -212,13 +225,14 @@ def decide(
 
     duplicates = find_duplicates(article, ledger, cfg.duplicate_tag_threshold)
     if duplicates and not is_correction:
-        entry, overlap = duplicates[0]
+        entry = duplicates[0]
         return AgentOutput(
             decision=Decision.SILENT_DUPLICATE,
-            reason=f"기발행 {entry.get('id')} '{entry.get('title')}'와 논점 중복(태그 {', '.join(overlap)})",
-            duplicate_of=[str(entry.get("id"))],
+            reason=entry.reason(),
+            duplicate_of=[entry.id],
             novelty_note="중복 판정: 새 각도가 아니라 같은 논점의 재진술",
         )
+    boundaries = find_boundary_duplicates(article, ledger, cfg.duplicate_tag_threshold)
 
     if not verified and not is_correction:
         return AgentOutput(
@@ -242,12 +256,9 @@ def decide(
             novelty_note="현장 사례 부족",
         )
 
+    related_matches = rank_matches(article, ledger, cfg.duplicate_tag_threshold, include_below=True)
     related = sorted(
-        {
-            str(entry.get("id"))
-            for entry in ledger
-            if set(article.get("tags") or []) & set(entry.get("tags") or [])
-        }
+        {m.id for m in related_matches if m.tag_overlap or m.score >= 0.20}
     )
     pack = build_pack(article, claims, cfg, source_hash, related)
     if is_correction:
@@ -259,9 +270,15 @@ def decide(
             correction_note=" / ".join(str(c) for c in changes),
             pack=pack,
         )
+    boundary_note = ""
+    if boundaries:
+        top = boundaries[0]
+        boundary_note = (
+            f" · 경계역 {top.id} {top.score:.2f}(2차 논점 대조 후보)"
+        )
     return AgentOutput(
         decision=Decision.ADOPT,
-        reason=f"verified {len(verified)}건 확보, 원장 중복 없음",
-        novelty_note="기발행 원장과 겹치는 태그 없음" if not related else f"인접 원장: {', '.join(related)}",
+        reason=f"verified {len(verified)}건 확보, 원장 중복 없음{boundary_note}",
+        novelty_note=("기발행 원장과 겹치는 태그 없음" if not related else f"인접 원장: {', '.join(related)}"),
         pack=pack,
     )

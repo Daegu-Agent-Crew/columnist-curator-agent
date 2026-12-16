@@ -24,13 +24,13 @@ class CurationError(RuntimeError):
     pass
 
 
-def build_agent(provider: Provider, ws: Workspace, cfg: EffectiveConfig):
+def build_agent(provider: Provider, ws: Workspace, cfg: EffectiveConfig, rubric_block: str | None = None):
     from deepagents import create_deep_agent
 
     return create_deep_agent(
         model=provider.model,
         tools=build_read_tools(ws),
-        system_prompt=build_system_prompt(cfg),
+        system_prompt=build_system_prompt(cfg, rubric_block),
         response_format=AgentOutput,
         name=AGENT_NAME,
     )
@@ -136,9 +136,13 @@ def _invoke_with_retry(agent: Any, prompt: str) -> Any:
 
 
 def decide_event(
-    event: dict[str, Any], ws: Workspace, provider: Provider, cfg: EffectiveConfig
+    event: dict[str, Any],
+    ws: Workspace,
+    provider: Provider,
+    cfg: EffectiveConfig,
+    rubric_block: str | None = None,
 ) -> tuple[AgentOutput, list[str], list[BaseMessage]]:
-    agent = build_agent(provider, ws, cfg)
+    agent = build_agent(provider, ws, cfg, rubric_block)
     prompt = build_task_prompt(event, cfg)
     result = _invoke_with_retry(agent, prompt)
 

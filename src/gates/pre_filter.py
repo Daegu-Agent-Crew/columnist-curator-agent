@@ -14,6 +14,7 @@ from typing import Any
 
 from ..config import EffectiveConfig
 from ..store import Snapshot, Store
+from ..agent.similarity import find_boundary, find_duplicates
 from .linter import LintReport, lint
 
 PROCEED = "PROCEED"
@@ -46,6 +47,8 @@ def run_pre_filter(
     cfg: EffectiveConfig,
     store: Store,
     snap: Snapshot | None = None,
+    ledger: list[dict[str, Any]] | None = None,
+    rubric: tuple[Any, Any] | None = None,
 ) -> GateResult:
     text = f"{event.get('title', '')}\n{event.get('body', '')}"
     report = lint(text, cfg.banned_phrases)
@@ -73,7 +76,28 @@ def run_pre_filter(
                 details={"matched": other_id, "by": "content_hash"},
             )
 
-    # 2) 거절 각도 재유입 (NEAR_MISS: 로그만, 출력 없음)
+    # 2) 기발행 원장 중복 — 태그 일치 + 한국어 문자 n-gram 하이브리드
+    #    (정정 이벤트는 기존 글을 고치는 것이므로 중복 판정에서 빼고 Phase 2 로 넘긴다)
+    boundary_note: dict[str, Any] = {}
+    if ledger and str(event.get("type")) != "correction":
+        duplicate = find_duplicates(event, ledger, cfg.duplicate_tag_threshold)
+        if duplicate:
+            top = duplicate[0]
+            return GateResult(
+                False,
+                SILENT_DUPLICATE,
+                top.reason(),
+                report,
+                details={"matched": top.id, "by": top.rule, **top.to_dict()},
+            )
+        boundary = find_boundary(event, ledger, cfg.duplicate_tag_threshold)
+        if boundary:
+            boundary_note = {
+                "boundary": [m.to_dict() for m in boundary[:3]],
+                "note": "경계역 — 중복 아님으로 통과, 2차 논점 대조 후보로 남김",
+            }
+
+    # 3) 거절 각도 재유입 (NEAR_MISS: 로그만, 출력 없음)
     angle_key = primary_angle_key(cfg)
     if angle_key in snap.rejected_angles:
         info = snap.rejected_angles[angle_key]
@@ -86,7 +110,8 @@ def run_pre_filter(
             details={"angle_key": angle_key, "rejected_events": info["events"]},
         )
 
-    # 3) 실증 부재 -> 헌법 게이트
+    # 4) 실증 부재 -> 헌법 게이트 (루브릭 Cap Rule 과 같은 규칙)
+    rubric_detail = _rubric_detail(rubric)
     if not report.has_evidence:
         missing = []
         if not report.figures:
@@ -95,15 +120,18 @@ def run_pre_filter(
             missing.append("시기")
         if not report.orgs:
             missing.append("실명 기관")
+        reason = "실증 없음(" + "·".join(missing) + " 없음)"
+        if rubric_detail.get("evidence_cap"):
+            reason += f" · 루브릭 Cap Rule: 비에세이 무근거 → ep_1 상한 {rubric_detail['evidence_cap']:.0f}점"
         return GateResult(
             False,
             SILENT_CONSTITUTION,
-            "실증 없음(" + "·".join(missing) + " 없음)",
+            reason,
             report,
-            details={"missing": missing},
+            details={"missing": missing, "rubric": rubric_detail},
         )
 
-    # 4) 클리셰·과장만 있고 실증이 약함
+    # 5) 클리셰·과장만 있고 실증이 약함
     if len(report.cliche_hits) >= 2 and report.evidence_strength < 2:
         return GateResult(
             False,
@@ -113,7 +141,7 @@ def run_pre_filter(
             details={"cliche_hits": report.cliche_hits},
         )
 
-    # 5) 금지 구문 남용
+    # 6) 금지 구문 남용
     if len(report.banned_hits) + (1 if report.contrast_count > 2 else 0) >= 2:
         return GateResult(
             False,
@@ -123,7 +151,30 @@ def run_pre_filter(
             details={"banned_hits": report.banned_hits, "contrast": report.contrast_count},
         )
 
-    return GateResult(True, PROCEED, "코드 게이트 통과", report)
+    details = dict(boundary_note)
+    if rubric_detail:
+        details["rubric"] = rubric_detail
+    return GateResult(True, PROCEED, "코드 게이트 통과", report, details=details)
+
+
+def _rubric_detail(rubric: tuple[Any, Any] | None) -> dict[str, Any]:
+    """선별 게이트에 걸리는 루브릭 정보(장르·선별 축 비중·Cap Rule 적용 여부)."""
+    if not rubric:
+        return {}
+    from ..rubric import EVIDENCE_CAP, NON_ESSAY_GENRES, effective_weights, selection_weights
+
+    cfg, state = rubric
+    if not cfg or not state:
+        return {}
+    weights = effective_weights(cfg, state)
+    return {
+        "genre": state.genre,
+        "genre_label": weights["genre_label"],
+        "selection_weights": selection_weights(cfg, state),
+        "category_weights": weights["category_weights"],
+        "checked_subcriteria": weights["checked_subcriteria"],
+        "evidence_cap": EVIDENCE_CAP if state.genre in NON_ESSAY_GENRES else 0.0,
+    }
 
 
 def near_miss_record(event: dict[str, Any], gate: GateResult, run_id: str) -> str:

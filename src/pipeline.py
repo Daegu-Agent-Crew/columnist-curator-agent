@@ -19,6 +19,7 @@ from .config import EffectiveConfig, ROOT
 from .gates.linter import lint_pack_text
 from .gates.pre_filter import content_hash, run_pre_filter
 from .pack import pack_id, save_pack
+from .rubric import RubricConfig, RubricState, active_criteria_prompt, load_config as load_rubric_config, load_state as load_rubric_state
 from .store import Store
 from .tools.workspace_tools import Workspace
 
@@ -30,6 +31,8 @@ class Context:
     provider: Provider
     cfg: EffectiveConfig
     run_id: str
+    rubric: RubricConfig | None = None
+    rubric_state: RubricState | None = None
 
     @property
     def runs_path(self) -> Path:
@@ -40,6 +43,17 @@ class Context:
     @property
     def ws(self) -> Workspace:
         return Workspace(self.root, self.store, self.cfg.name)
+
+    def rubric_pair(self) -> tuple[RubricConfig | None, RubricState | None]:
+        """루브릭 설정·셋팅(없으면 프리셋 기본 장르로 만든다)."""
+        if self.rubric is None:
+            try:
+                self.rubric = load_rubric_config(self.root)
+            except Exception:
+                return None, None
+        if self.rubric_state is None:
+            self.rubric_state = load_rubric_state(self.root, self.rubric, self.cfg.name)
+        return self.rubric, self.rubric_state
 
     def log(self, **record: Any) -> None:
         record.setdefault("ts", datetime.now().astimezone().isoformat(timespec="seconds"))
@@ -136,7 +150,12 @@ def process_event(event: dict[str, Any], ctx: Context) -> EventResult:
     digest = content_hash(event)
     scenario = str(event.get("scenario", ""))
     snap = ctx.store.snapshot()
-    gate = run_pre_filter(event, ctx.cfg, ctx.store, snap)
+    rubric_cfg, rubric_state = ctx.rubric_pair()
+    gate = run_pre_filter(
+        event, ctx.cfg, ctx.store, snap,
+        ledger=ctx.ws.ledger(),
+        rubric=(rubric_cfg, rubric_state) if rubric_cfg and rubric_state else None,
+    )
 
     if not gate.proceed:
         ctx.store.mark_seen(event_id, digest, gate.verdict)
@@ -161,7 +180,11 @@ def process_event(event: dict[str, Any], ctx: Context) -> EventResult:
         return result
 
     try:
-        output, trace, _messages = decide_event(event, ctx.ws, ctx.provider, ctx.cfg)
+        rubric_block = (
+            active_criteria_prompt(rubric_cfg, rubric_state)
+            if rubric_cfg and rubric_state else None
+        )
+        output, trace, _messages = decide_event(event, ctx.ws, ctx.provider, ctx.cfg, rubric_block)
     except CurationError as exc:
         result = EventResult(
             event=event,
