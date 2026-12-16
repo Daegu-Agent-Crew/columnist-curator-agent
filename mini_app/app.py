@@ -1249,7 +1249,7 @@ def _resolve_key(payload: dict):
 
 def gemini_generate(api_key: str, prompt: str, deadline_seconds: float = 8.0, max_tokens: int = 4096,
                     json_mode: bool = True, temperature: float = 0.25):
-    """gemini-flash-latest 우선 → 실패/지연 시 빠른 lite 모델로 폴백. (text, model) 반환."""
+    """실측 우선순위 체인(GEMINI_CHAIN)으로 호출. 실패/지연 시 다음 모델로 폴백. (text, model) 반환."""
     start = time.time()
     last_err = ""
     for idx, (model, extra_cfg, per_cap) in enumerate(GEMINI_CHAIN):
