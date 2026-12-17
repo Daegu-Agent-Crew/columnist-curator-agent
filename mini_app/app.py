@@ -1501,7 +1501,7 @@ def api_rubric_post():
             name = (_RUBRIC_SUBS.get(item_id) or _RUBRIC_FUN.get(item_id) or {}).get("name", item_id)
             changed = (f"{name} {track_label} {verbs[0]}" if track_label else f"{name} {'/'.join(verbs)}").replace("  ", " ")
 
-        elif action == "override":
+        elif action in ("override", "prompt"):
             item_id = str(data.get("id") or "").strip()
             if item_id not in _RUBRIC_SUBS and item_id not in _RUBRIC_FUN:
                 return jsonify(ok=False, code="bad_id", error=f"알 수 없는 항목: {item_id}"), 400
@@ -1514,8 +1514,8 @@ def api_rubric_post():
             state["overrides"] = overrides
             changed = f"{item_id} 프롬프트 {'저장' if prompt else '삭제'}"
 
-        elif action == "memo":
-            memo = str(data.get("memo") or "").strip()[:1200]
+        elif action in ("memo", "note"):
+            memo = str(data.get("memo") or data.get("note") or "").strip()[:1200]
             state["memo"] = memo
             changed = "전체 추가 지침 저장" if memo else "전체 추가 지침 삭제"
 
@@ -1536,7 +1536,7 @@ def api_rubric_post():
 
         else:
             return jsonify(ok=False, code="bad_action",
-                           error="action 은 use_genre/toggle_use/override/memo/save 중 하나입니다."), 400
+                           error="action 은 use_genre/toggle_use/override(prompt)/memo(note)/save 중 하나입니다."), 400
 
         union = set(state.get("select") or []) | set(state.get("write") or [])
         state["checked"] = [s for s in _RUBRIC_SUBS if s in union]

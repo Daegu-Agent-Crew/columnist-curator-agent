@@ -92,6 +92,13 @@ def test_memo_and_override_are_saved(client, mini):
     assert "첫 문장에 숫자를 넣어라" in prompt_write and "첫 문장에 숫자를 넣어라" in prompt_select
     assert "수치는 2024년 이후만 신뢰" in prompt_write and "수치는 2024년 이후만 신뢰" in prompt_select
 
+    # 이슈 문구의 note/prompt 별칭도 같은 자리에 저장된다
+    assert client.post("/api/rubric", json={"action": "note", "note": "짧게 써라"}).status_code == 200
+    assert client.post("/api/rubric", json={"action": "prompt", "id": "ac_1_tone_consistency", "prompt": "존댓말로"}).status_code == 200
+    state = _rubric_state(mini)
+    assert state["memo"] == "짧게 써라"
+    assert state["overrides"]["ac_1_tone_consistency"] == "존댓말로"
+
 
 def test_last_item_in_track_is_protected(client):
     # 한 트랙의 항목을 모두 끄면 평가 축이 사라지므로 마지막 하나는 막힌다
