@@ -13,6 +13,7 @@ dependencies = [
   "deepagents>=0.7.53",
   "langchain>=1.0",
   "langchain-core>=1.0",
+  "langchain-google-genai>=2.0",
   "langgraph>=1.0",
   "pydantic>=2.8",
   "pyyaml>=6.0",
@@ -21,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+miniapp = ["flask>=3.0", "requests>=2.31"]
 
 [project.scripts]
 curator = "src.cli:main"

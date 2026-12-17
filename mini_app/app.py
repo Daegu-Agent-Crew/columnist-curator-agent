@@ -13,16 +13,21 @@ from __future__ import annotations
 import functools
 import glob
 import hashlib
+import hmac
+import ipaddress
 import math
 import html as html_lib
 import json
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import time
+import unicodedata
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 from flask import Flask, jsonify, request
@@ -44,6 +49,27 @@ DB_PATH = os.path.join(DATA_DIR, "state.db")
 
 KST = timezone(timedelta(hours=9))
 GEMINI_MODEL = "gemini-flash-lite-latest"
+
+
+def env_key_allowed() -> bool:
+    """서버 환경변수 GOOGLE_API_KEY 폴백 허용 여부. CCA_ALLOW_ENV_KEY=0 이면 끈다(기본 허용)."""
+    return (os.environ.get("CCA_ALLOW_ENV_KEY") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _app_token_required() -> str:
+    return (os.environ.get("CCA_APP_TOKEN") or "").strip()
+
+
+@app.before_request
+def _require_app_token():
+    """CCA_APP_TOKEN 이 설정된 경우 /api/* 요청에 X-App-Token 헤더를 요구한다."""
+    token = _app_token_required()
+    if not token or not request.path.startswith("/api/"):
+        return None
+    supplied = (request.headers.get("X-App-Token") or "").strip()
+    if not supplied or not hmac.compare_digest(supplied, token):
+        return jsonify(ok=False, code="unauthorized", error="X-App-Token 헤더가 필요합니다."), 401
+    return None
 # 2026-12-17 실측(응답 속도·429/503 빈도·한국어 칼럼 JSON/초안 품질)으로 정한 순서.
 # 실측은 프롬프트 크기에 따라 달라진다(같은 모델도 3~8초). 긴 선별 프롬프트(7KB) 실측:
 #   1) gemini-3.1-flash-lite    : 선별 3.0~7.0초 · 초안 7.8초. 유일하게 모든 회차 성공, 가장 빠른 축
@@ -728,10 +754,54 @@ def seed(conn: sqlite3.Connection) -> None:
     _kv_set(conn, "seeded", "1")
 
 
+def _begin_immediate(conn: sqlite3.Connection) -> None:
+    """짧은 쓰기 경로(읽기-수정-쓰기)를 통째로 BEGIN IMMEDIATE 트랜잭션으로 감싼다.
+
+    기존 `with conn:` 블록이 commit 하면 이 트랜잭션이 커밋된다. 쓰기 전에 반환하면
+    연결을 닫을 때 자동 롤백된다.
+    """
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
+@contextmanager
+def _tx(conn: sqlite3.Connection):
+    """쓰기 트랜잭션 — BEGIN IMMEDIATE 로 읽기-수정-쓰기를 직렬화한다.
+
+    미니앱 백엔드는 요청마다 프로세스가 새로 뜰 수 있어 프로세스 락 대신 SQLite 트랜잭션으로
+    겹친 요청을 막는다. 이미 트랜잭션 안이면 그대로 참여한다(중첩 커밋 금지).
+    """
+    if conn.in_transaction:
+        yield conn
+        return
+    deadline = time.time() + 30.0
+    while True:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            break
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if ("locked" in msg or "busy" in msg) and time.time() < deadline:
+                time.sleep(0.05)
+                continue
+            raise
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+
+
 def get_db() -> sqlite3.Connection:
     os.makedirs(DATA_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=8)
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.execute("PRAGMA busy_timeout=30000")
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
     conn.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS drafts ("
@@ -759,14 +829,9 @@ def get_db() -> sqlite3.Connection:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_rev_draft ON draft_revisions(draft_id, seq)")
     if _kv_get(conn, "seeded") is None:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
+        with _tx(conn):
             if _kv_get(conn, "seeded") is None:
                 seed(conn)
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
     migrate_draft_revisions(conn)
     return conn
 
@@ -848,18 +913,18 @@ def list_drafts(conn: sqlite3.Connection) -> list[dict]:
 
 def save_draft(conn: sqlite3.Connection, event_id: str, title: str, angle_label: str,
                content: str, model_used: str) -> dict:
-    row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM drafts").fetchone()
-    seq = int(row[0] or 0) + 1
-    draft = {
-        "draft_id": f"DR-{seq}",
-        "event_id": event_id,
-        "title": title,
-        "angle_label": angle_label,
-        "content": content,
-        "model_used": model_used,
-        "created_at": now_iso(),
-    }
-    with conn:
+    with _tx(conn):
+        row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM drafts").fetchone()
+        seq = int(row[0] or 0) + 1
+        draft = {
+            "draft_id": f"DR-{seq}",
+            "event_id": event_id,
+            "title": title,
+            "angle_label": angle_label,
+            "content": content,
+            "model_used": model_used,
+            "created_at": now_iso(),
+        }
         conn.execute(
             "INSERT INTO drafts (seq, draft_id, event_id, title, angle_label, content, model_used, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -909,20 +974,23 @@ def rubric_score_summary(res: dict) -> dict:
 
 def migrate_draft_revisions(conn: sqlite3.Connection) -> None:
     """예전 drafts 행을 v1 리비전으로 옮긴다. 이미 기록이 있는 초안은 건드리지 않는다."""
-    rows = conn.execute(
+    pending_sql = (
         "SELECT d.draft_id, d.content, d.model_used, d.created_at FROM drafts d "
         "WHERE NOT EXISTS (SELECT 1 FROM draft_revisions r WHERE r.draft_id = d.draft_id) "
         "ORDER BY d.seq"
-    ).fetchall()
-    if not rows:
+    )
+    if not conn.execute(pending_sql).fetchall():
         return
-    state = rubric_state(conn, _kv_get(conn, "persona", {}) or {})
-    for draft_id, content, model_used, created_at in rows:
-        try:
-            score = rubric_score_summary(rubric_evaluate(state, content or ""))
-        except Exception:
-            score = None
-        with conn:
+    with _tx(conn):
+        rows = conn.execute(pending_sql).fetchall()
+        if not rows:
+            return
+        state = rubric_state(conn, _kv_get(conn, "persona", {}) or {})
+        for draft_id, content, model_used, created_at in rows:
+            try:
+                score = rubric_score_summary(rubric_evaluate(state, content or ""))
+            except Exception:
+                score = None
             _insert_revision(conn, draft_id, "draft", content=content or "", model_used=model_used or "",
                              comment="초안 작성", score=score, created_at=created_at)
 
@@ -1110,7 +1178,7 @@ def build_view() -> dict:
         "analyzed_count": len(analyzed),
         "drafts": drafts,
         "drafts_count": len(drafts),
-        "server_key_available": bool((os.environ.get("GOOGLE_API_KEY") or "").strip()),
+        "server_key_available": env_key_allowed() and bool((os.environ.get("GOOGLE_API_KEY") or "").strip()),
         "model": GEMINI_MODEL,
         "model_chain": [m for m, _cfg, _cap in GEMINI_CHAIN],
         "rubric": _rubric_for_view(persona),
@@ -1148,7 +1216,8 @@ def api_load():
 @app.get("/api/keycheck")
 def api_keycheck():
     """샌드박스에서 키에 어떻게 닿는지 진단용 (값은 절대 반환하지 않음)."""
-    env_present = bool((os.environ.get("GOOGLE_API_KEY") or "").strip())
+    env_allowed = env_key_allowed()
+    env_present = env_allowed and bool((os.environ.get("GOOGLE_API_KEY") or "").strip())
     vault_probe = {"ran": False}
     try:
         proc = subprocess.run(["vault", "secrets"], capture_output=True, text=True, timeout=3)
@@ -1170,6 +1239,8 @@ def api_keycheck():
     return jsonify(
         ok=True,
         env_present=env_present,
+        env_key_allowed=env_allowed,
+        app_token_required=bool(_app_token_required()),
         vault_secrets_probe=vault_probe,
         vault_exec_probe=vault_exec,
         request_key_header=bool(request.headers.get("X-Gemini-Key")),
@@ -1196,6 +1267,7 @@ def api_decide():
     action = str(data.get("action") or "").strip()
     conn = get_db()
     try:
+        _begin_immediate(conn)
         items = _kv_get(conn, "items", {})
         if eid not in items:
             return jsonify(ok=False, code="not_found", error=f"{eid or 'event_id'} 항목이 선별함에 없습니다."), 404
@@ -1360,9 +1432,10 @@ def _resolve_key(payload: dict):
     k = str(payload.get("gemini_key") or request.headers.get("X-Gemini-Key") or "").strip()
     if k:
         return k, "request"
-    k = (os.environ.get("GOOGLE_API_KEY") or "").strip()
-    if k:
-        return k, "env"
+    if env_key_allowed():
+        k = (os.environ.get("GOOGLE_API_KEY") or "").strip()
+        if k:
+            return k, "env"
     return None, None
 
 
@@ -1461,6 +1534,7 @@ def api_rubric_post():
     action = str(data.get("action") or "toggle_use").strip()
     conn = get_db()
     try:
+        _begin_immediate(conn)
         persona = _kv_get(conn, "persona", {})
         state = rubric_state(conn, persona)
         changed = ""
@@ -1568,6 +1642,7 @@ def api_presets_post():
     brief = str(data.get("brief") or "").strip()
     conn = get_db()
     try:
+        _begin_immediate(conn)
         presets = _kv_get(conn, "presets", {})
         persona = _kv_get(conn, "persona", {})
         active = persona.get("preset") or next(iter(presets), "columnist_builder")
@@ -2568,9 +2643,9 @@ def api_draft():
         angle_label = f"{angle.get('id')} · {angle.get('title') or angle.get('key')}"
         if note:
             angle_label += f" · {note[:40]}"
-        draft = save_draft(conn, eid, title, angle_label, content, model_used)
         rubric_result = rubric_evaluate(rstate, content)
-        with conn:
+        with _tx(conn):
+            draft = save_draft(conn, eid, title, angle_label, content, model_used)
             _insert_revision(conn, draft["draft_id"], "draft", content=content,
                              comment="초안 작성", model_used=model_used,
                              score=rubric_score_summary(rubric_result))
@@ -2701,7 +2776,7 @@ def api_draft_revise():
             score_line = f"루브릭 {after:.1f}"
         resp_comment = (comment or "지시대로 고쳤습니다.") + " · " + score_line
 
-        with conn:
+        with _tx(conn):
             instr_rev = _insert_revision(conn, draft_id, "instruction", content=instruction)
             resp_rev = _insert_revision(conn, draft_id, "response", comment=resp_comment,
                                         model_used=model_used, score=summary)
@@ -2851,6 +2926,71 @@ def gemini_video_transcript(api_key: str, url: str, timeout: float = FILE_DATA_T
     return "", ""
 
 
+# ---------------------------------------------------------------------------
+# URL SSRF 방어 — http/https + 공인(global) IP 로 해석되는 호스트만 가져온다
+# ---------------------------------------------------------------------------
+
+def _host_ips_public(host: str, port: int) -> tuple[bool, str]:
+    literal = (host or "").strip().strip("[]").split("%")[0]
+    try:
+        ips = [ipaddress.ip_address(literal)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            return False, f"호스트를 확인하지 못했습니다({type(exc).__name__})"
+        ips = []
+        for info in infos:
+            try:
+                ips.append(ipaddress.ip_address(str(info[4][0]).split("%")[0]))
+            except ValueError:
+                continue
+    if not ips:
+        return False, "호스트 주소를 찾지 못했습니다"
+    for ip in ips:
+        check = getattr(ip, "ipv4_mapped", None) or ip
+        if not check.is_global:
+            return False, f"내부·사설 주소는 가져올 수 없습니다({ip})"
+    return True, ""
+
+
+def validate_public_url(url: str) -> tuple[bool, str]:
+    """허용되면 (True, ""), 아니면 (False, 사유). file://·ftp:// 와 내부망 주소를 거부한다."""
+    try:
+        parsed = urlparse((url or "").strip())
+    except Exception:
+        return False, "URL 을 해석할 수 없습니다"
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return False, f"허용되지 않는 URL 스킴입니다({scheme or '없음'}, http/https 만 허용)"
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False, "URL 에 호스트가 없습니다"
+    if host == "localhost" or host.endswith(".localhost"):
+        return False, "내부 주소는 가져올 수 없습니다(localhost)"
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        return False, "포트가 잘못된 URL 입니다"
+    return _host_ips_public(host, port)
+
+
+def _safe_requests_get(url: str, timeout: float, headers: dict):
+    """리다이렉트도 매번 validate_public_url 로 검증하며 GET 한다. (resp, error)."""
+    current = (url or "").strip()
+    for _hop in range(4):
+        ok, why = validate_public_url(current)
+        if not ok:
+            return None, why
+        resp = requests.get(current, timeout=timeout, headers=headers, allow_redirects=False)
+        location = (getattr(resp, "headers", {}) or {}).get("Location") if resp.status_code in (301, 302, 303, 307, 308) else None
+        if location:
+            current = urljoin(current, location)
+            continue
+        return resp, ""
+    return None, "리다이렉트가 너무 많습니다"
+
+
 def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None = None) -> dict:
     """자막 → Gemini file_data 직접 인식(키가 있을 때 1회) → 본문 붙여넣기 안내 순으로 처리한다."""
     vid = _yt_video_id(url)
@@ -2871,7 +3011,7 @@ def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None =
     tracks = sorted(tracks, key=lambda t: order.get(t.get("languageCode"), 9))
     for track in tracks:
         base = track.get("baseUrl") or ""
-        if not base:
+        if not base or urlparse(base).scheme.lower() not in ("http", "https"):
             continue
         left = max(0.8, budget - (time.time() - started))
         try:
@@ -2897,7 +3037,7 @@ def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None =
         try:
             key = _resolve_key({})[0]
         except Exception:  # 요청 문맥 밖에서 불리면 키 없음으로 본다
-            key = (os.environ.get("GOOGLE_API_KEY") or "").strip()
+            key = (os.environ.get("GOOGLE_API_KEY") or "").strip() if env_key_allowed() else ""
     if key:
         left = max(1.0, min(FILE_DATA_TIMEOUT, 9.4 - (time.time() - started)))
         body, model = gemini_video_transcript(key, url, timeout=left)
@@ -2932,10 +3072,17 @@ def _fetch_media(url: str, budget: float = 7.5, *, key: str | None = None) -> di
     media = _media_of(url)
     if media == "youtube":
         return _fetch_youtube(url, started, budget, key=key)
+    ok_url, why_url = validate_public_url(url)
+    if not ok_url:
+        return {"status": "fetch_blocked", "media": media,
+                "note": f"이 주소는 가져올 수 없습니다({why_url}). 본문을 붙여 넣으면 그대로 분석합니다."}
     try:
-        resp = requests.get(url, timeout=min(4.0, budget), headers={
+        resp, why_url = _safe_requests_get(url, min(4.0, budget), {
             "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8",
             "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+        if resp is None:
+            return {"status": "fetch_blocked", "media": media,
+                    "note": f"이 주소는 가져올 수 없습니다({why_url}). 본문을 붙여 넣으면 그대로 분석합니다."}
     except requests.Timeout:
         return {"status": "fetch_failed", "media": media, "note": "응답이 느립니다(시간 초과). 본문을 붙여 넣어 주세요."}
     except Exception as exc:
@@ -3177,6 +3324,86 @@ def normalize_claims(raw, facts: list[dict]) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# verified 주장 원문 대조 (저장소 src/pipeline.py 와 같은 규칙)
+# ---------------------------------------------------------------------------
+_CHECK_NUM_UNIT = r"(?:%|퍼센트|명|건|개|배|달러|원|시간|개월|년|주|회|쪽|점|만|억|분|초)"
+_CHECK_NUMBER_RE = re.compile(r"(?<![\d.])\$?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(" + _CHECK_NUM_UNIT + r")?")
+_CHECK_TOKEN_RE = re.compile(r"[가-힣]{2,}|[A-Za-z][A-Za-z0-9]{1,}")
+_CHECK_STOP = frozenset({
+    "그리고", "그러나", "하지만", "또는", "대한", "통해", "위해", "때문", "것이다", "있다", "없다",
+    "the", "and", "for", "with", "that", "this", "are", "was", "were", "from", "into",
+})
+_CHECK_ENDINGS = (
+    "에서는", "에게서", "이라고", "라고는", "으로는", "에서", "에게", "부터", "까지", "보다", "처럼",
+    "이라", "라고", "으로", "라는", "이나", "거나", "지만", "면서", "하는", "한다", "했다",
+    "되는", "된다", "이고", "이며", "에는", "에도", "와는", "과는", "이다", "였다", "됐다",
+    "다고", "했고", "하고", "하며", "하면", "지만", "지는", "아서", "어서", "하게", "하기", "되고", "되지",
+    "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "도", "만", "로", "든",
+)
+
+
+def _check_norm(text: str) -> str:
+    text = unicodedata.normalize("NFKC", str(text or "")).lower().replace("퍼센트", "%")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _check_number_tokens(text: str) -> list[str]:
+    out: list[str] = []
+    for num, unit in _CHECK_NUMBER_RE.findall(_check_norm(text)):
+        token = f"{num.replace(',', '')}{(unit or '').strip()}"
+        if token not in out:
+            out.append(token)
+    return out
+
+
+def _check_number_values(text: str) -> set[str]:
+    return {num.replace(",", "") for num, _unit in _CHECK_NUMBER_RE.findall(_check_norm(text))}
+
+
+def _check_tokens(text: str) -> set[str]:
+    out: set[str] = set()
+    for raw in _CHECK_TOKEN_RE.findall(_check_norm(text)):
+        if raw in _CHECK_STOP:
+            continue
+        out.add(raw)
+        if re.fullmatch(r"[가-힣]+", raw):
+            for suf in _CHECK_ENDINGS:
+                if raw.endswith(suf) and len(raw) - len(suf) >= 2:
+                    stem = raw[: -len(suf)]
+                    if stem not in _CHECK_STOP:
+                        out.add(stem)
+                    break
+    return out
+
+
+def claim_supported_by_source(claim_text: str, source_text: str) -> tuple[bool, str]:
+    """verified 주장의 핵심 수치 또는 고유 토큰이 원문(title+body)에 있는지 대조한다."""
+    source_norm = _check_norm(source_text)
+    if not source_norm:
+        return False, "원문이 비어 있음"
+    nums = _check_number_tokens(claim_text)
+    if nums:
+        src_numbers = set(_check_number_tokens(source_text))
+        src_values = _check_number_values(source_text)
+        matched = []
+        for token in nums:
+            unit = re.sub(r"^[\d.]+", "", token)
+            value = re.sub(r"[^\d.].*$", "", token)
+            if token in src_numbers or (not unit and value in src_values):
+                matched.append(token)
+        if matched and len(matched) / len(nums) >= 0.5:
+            return True, f"수치 {len(matched)}/{len(nums)} 원문 일치"
+        return False, f"수치 원문 불일치({', '.join(nums)})"
+    tokens = _check_tokens(claim_text)
+    if not tokens:
+        return False, "대조할 고유 토큰 없음"
+    hits = [t for t in tokens if t in source_norm]
+    if hits and len(hits) / len(tokens) >= 0.34:
+        return True, f"고유 토큰 {len(hits)}/{len(tokens)} 원문 일치"
+    return False, f"고유 토큰 원문 불일치({', '.join(sorted(tokens - set(hits))[:4])})"
+
+
 def normalize_counterargument(raw) -> dict:
     if isinstance(raw, str):
         return {"text": raw, "coverage": "missing"}
@@ -3186,6 +3413,23 @@ def normalize_counterargument(raw) -> dict:
             cov = "missing"
         return {"text": str(raw.get("text") or ""), "coverage": cov}
     return {"text": "", "coverage": "missing"}
+
+
+def _reserve_event_ids(conn: sqlite3.Connection) -> tuple[str, int]:
+    """새 event_id(EV-n)와 item seq 를 원자적으로 예약한다. 호출자는 반드시 _tx 안에서 부른다."""
+    items = _kv_get(conn, "items", {})
+    seen = _kv_get(conn, "seen", {})
+    nums = []
+    for eid in list(items.keys()) + list(seen.keys()):
+        m = re.fullmatch(r"EV-(\d+)", str(eid))
+        if m:
+            nums.append(int(m.group(1)))
+    stored = int(_kv_get(conn, "event_seq", 0) or 0)
+    next_num = max([3000] + nums + [stored]) + 1
+    seq_value = int(_kv_get(conn, "seq_counter", 0) or 0) + 1
+    _kv_set(conn, "event_seq", next_num)
+    _kv_set(conn, "seq_counter", seq_value)
+    return f"EV-{next_num}", seq_value
 
 
 @app.post("/api/analyze")
@@ -3242,23 +3486,11 @@ def api_analyze():
         ledger = _kv_get(conn, "ledger", [])
         presets = _kv_get(conn, "presets", {})
         persona = _kv_get(conn, "persona", {})
-        seen = _kv_get(conn, "seen", {})
-        analyzed_log = _kv_get(conn, "analyzed_log", [])
-        seq_counter = int(_kv_get(conn, "seq_counter", 0) or 0)
         eff = effective_config(presets, persona, persona.get("preset"))
         snap = compute_snapshot(history)
 
-        # 새 이벤트 id: EV-3001 부터
-        nums = []
-        for eid in list(items.keys()) + list(seen.keys()):
-            m = re.fullmatch(r"EV-(\d+)", str(eid))
-            if m:
-                nums.append(int(m.group(1)))
-        next_num = max([3000] + nums) + 1
-        event_id = f"EV-{next_num}"
-
         event = {
-            "event_id": event_id,
+            "event_id": "",
             "type": "article",
             "title": title,
             "source": source,
@@ -3273,46 +3505,48 @@ def api_analyze():
 
         gate = phase1_gate(event, eff, items, ledger, snap)
         if not gate["proceed"]:
-            seq_counter += 1
-            item = {
-                "seq": seq_counter,
-                "event_id": event_id,
-                "title": title,
-                "source": source,
-                "source_url": url,
-                "published_at": published_at,
-                "body": body[:8000],
-                "tags": event["tags"],
-                "facts": [],
-                "claims": [],
-                "angles": [],
-                "counterargument": {"text": "", "coverage": "missing"},
-                "questions": [],
-                "ledger_refs": [],
-                "pack_id": None,
-                "pack_path": "",
-                "source_hash": digest,
-                "verdict": "SILENT",
-                "verdict_detail": gate["verdict"],
-                "reason": gate["reason"],
-                "gate": "phase1",
-                "near_miss": gate["near_miss"],
-                "lint": lint_summary(gate["lint"]),
-                "origin": "analyzed",
-                "created_at": now,
-                "model_used": "",
-                "request_line": request_line,
-                "fetch": fetch_info,
-            }
-            items[event_id] = item
-            seen[event_id] = {"content_hash": digest, "verdict": gate["verdict"], "at": now}
-            analyzed_log.append({"event_id": event_id, "at": now, "verdict": gate["verdict"],
-                                 "gate": "phase1", "gemini_called": False, "reason": gate["reason"]})
-            with conn:
-                _kv_set(conn, "items", items)
-                _kv_set(conn, "seen", seen)
-                _kv_set(conn, "analyzed_log", analyzed_log)
-                _kv_set(conn, "seq_counter", seq_counter)
+            with _tx(conn):
+                event_id, seq_value = _reserve_event_ids(conn)
+                item = {
+                    "seq": seq_value,
+                    "event_id": event_id,
+                    "title": title,
+                    "source": source,
+                    "source_url": url,
+                    "published_at": published_at,
+                    "body": body[:8000],
+                    "tags": event["tags"],
+                    "facts": [],
+                    "claims": [],
+                    "angles": [],
+                    "counterargument": {"text": "", "coverage": "missing"},
+                    "questions": [],
+                    "ledger_refs": [],
+                    "pack_id": None,
+                    "pack_path": "",
+                    "source_hash": digest,
+                    "verdict": "SILENT",
+                    "verdict_detail": gate["verdict"],
+                    "reason": gate["reason"],
+                    "gate": "phase1",
+                    "near_miss": gate["near_miss"],
+                    "lint": lint_summary(gate["lint"]),
+                    "origin": "analyzed",
+                    "created_at": now,
+                    "model_used": "",
+                    "request_line": request_line,
+                    "fetch": fetch_info,
+                }
+                fresh_items = _kv_get(conn, "items", {})
+                fresh_seen = _kv_get(conn, "seen", {})
+                fresh_log = _kv_get(conn, "analyzed_log", [])
+                fresh_items[event_id] = item
+                fresh_seen[event_id] = {"content_hash": digest, "verdict": gate["verdict"], "at": now}
+                fresh_log.append({"event_id": event_id, "at": now, "verdict": gate["verdict"],
+                                  "gate": "phase1", "gemini_called": False, "reason": gate["reason"]})
+                _kv_set(conn, "items", fresh_items)
+                _kv_set(conn, "seen", fresh_seen)
+                _kv_set(conn, "analyzed_log", fresh_log)
             view, vitem = find_view_item(event_id)
             return jsonify(ok=True, verdict="SILENT", blocked=True, gemini_called=False,
                            event_id=event_id, item=vitem, fetch=fetch_info,
@@ -3338,10 +3572,9 @@ def api_analyze():
 
         decision = str(out.get("decision") or "ADOPT").upper()
         reason = str(out.get("reason") or "")
-        seq_counter += 1
         base_item = {
-            "seq": seq_counter,
-            "event_id": event_id,
+            "seq": 0,
+            "event_id": "",
             "title": title,
             "source": source,
             "source_url": url,
@@ -3400,6 +3633,13 @@ def api_analyze():
                 problems.append("과장 형용사: " + ", ".join(rep2["hype_hits"]))
             if rep2["contrast_count"] > 2:
                 problems.append(f"대비 구문 과다({rep2['contrast_count']}회)")
+            # verified 주장은 원문(title+body)에 근거하는지 코드로 대조한다
+            source_text = f"{title}\n{body}"
+            for c in claims:
+                if c.get("status") == "verified":
+                    ok_claim, why_claim = claim_supported_by_source(str(c.get("text") or ""), source_text)
+                    if not ok_claim:
+                        problems.append(f"verified 주장 원문 대조 실패: {str(c.get('text') or '')[:60]} ({why_claim})")
 
             if problems:
                 base_item["verdict"] = "SILENT"
@@ -3419,8 +3659,8 @@ def api_analyze():
                     "angles": angles,
                     "counterargument": counter,
                     "questions": questions,
-                    "pack_id": f"PACK-{event_id}",
-                    "pack_path": f"mini-app/{event_id}",
+                    "pack_id": "PACK-pending",
+                    "pack_path": "mini-app/pending",
                     "verdict": "ADOPT" if decision == "ADOPT" else "INVALIDATED",
                     "verdict_detail": decision,
                     "reason": reason or "Gemini 선별 통과",
@@ -3430,16 +3670,24 @@ def api_analyze():
             base_item["verdict_detail"] = decision if decision.startswith("SILENT") else "SILENT_CONSTITUTION"
             base_item["reason"] = reason or "기준 미달로 침묵"
 
-        items[event_id] = base_item
-        seen[event_id] = {"content_hash": digest, "verdict": base_item["verdict_detail"], "at": now}
-        analyzed_log.append({"event_id": event_id, "at": now, "verdict": base_item["verdict_detail"],
-                             "gate": base_item["gate"], "gemini_called": True, "model": model_used,
-                             "reason": base_item["reason"]})
-        with conn:
-            _kv_set(conn, "items", items)
-            _kv_set(conn, "seen", seen)
-            _kv_set(conn, "analyzed_log", analyzed_log)
-            _kv_set(conn, "seq_counter", seq_counter)
+        with _tx(conn):
+            event_id, seq_value = _reserve_event_ids(conn)
+            base_item["event_id"] = event_id
+            base_item["seq"] = seq_value
+            if base_item.get("pack_id"):
+                base_item["pack_id"] = f"PACK-{event_id}"
+                base_item["pack_path"] = f"mini-app/{event_id}"
+            fresh_items = _kv_get(conn, "items", {})
+            fresh_seen = _kv_get(conn, "seen", {})
+            fresh_log = _kv_get(conn, "analyzed_log", [])
+            fresh_items[event_id] = base_item
+            fresh_seen[event_id] = {"content_hash": digest, "verdict": base_item["verdict_detail"], "at": now}
+            fresh_log.append({"event_id": event_id, "at": now, "verdict": base_item["verdict_detail"],
+                              "gate": base_item["gate"], "gemini_called": True, "model": model_used,
+                              "reason": base_item["reason"]})
+            _kv_set(conn, "items", fresh_items)
+            _kv_set(conn, "seen", fresh_seen)
+            _kv_set(conn, "analyzed_log", fresh_log)
 
         view, vitem = find_view_item(event_id)
         return jsonify(
