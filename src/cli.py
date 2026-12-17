@@ -858,6 +858,61 @@ def cmd_ingest(args) -> int:
 
 
 
+# --------------------------------------------------------------- collect (글감 자동 수집)
+def cmd_collect(args) -> int:
+    root = _root(args)
+    from .ingest import sources as sources_mod
+
+    only = None
+    if getattr(args, "source", None):
+        only = [s for chunk in args.source for s in str(chunk).split(",") if s.strip()]
+    try:
+        report = sources_mod.collect(
+            root,
+            offline=args.offline,
+            ai=bool(args.ai),
+            limit=args.limit,
+            api_key=getattr(args, "api_key", None),
+            only=only,
+        )
+    except sources_mod.SourcesError as exc:
+        console.print(f"수집 오류: {exc}")
+        return 2
+
+    if args.json:
+        console.print(json.dumps(report, ensure_ascii=False, indent=2), soft_wrap=True, markup=False)
+        return 0 if report.get("ok") else 1
+
+    s = report["summary"]
+    console.print(
+        f"글감 수집 · 켜진 출처 {s['sources']}곳 · 읽음 {s['fetched']}건 · "
+        f"신규 {s['new']}건 · 중복 {s['duplicates']}건 · 오류 {s['errors']}건"
+    )
+    for row in report["sources"]:
+        bits = [f"{row['name']}", f"읽음 {row['fetched']}", f"신규 {row['new']}", f"중복 {row['duplicates']}"]
+        console.print("   " + " · ".join(bits))
+        if row.get("error"):
+            console.print(f"     ! {row['error']}")
+        elif row.get("skipped"):
+            console.print(f"     · {row['skipped']}")
+    for item in report["new"][:20]:
+        console.print(f"   + {item['event_id']} · {item['verdict']} · {str(item['title'])[:70]}")
+    if s["new"] == 0:
+        console.print("   (새 글감 없음 — 이미 본 글감이거나 출처가 비어 있습니다)")
+    if report.get("errors"):
+        console.print("   오류 출처는 위 목록의 ! 줄을 확인하세요(다음 실행에서 다시 시도합니다).")
+    path = Path(report["path"])
+    try:
+        console.print(f"저장 · {path.relative_to(root)} ({s['new']}건)")
+    except ValueError:
+        console.print(f"저장 · {path} ({s['new']}건)")
+    if s["ai_judged"]:
+        console.print(f"   AI 판정 {s['ai_judged']}건 · 모델 응답 기록은 각 글감의 model_used 에 남습니다")
+    else:
+        console.print("   다음 · AI 판정은 `--ai` + GOOGLE_API_KEY 로 (기본은 무료 — 수집+1차 검사만)")
+    return 0 if report.get("ok") else 1
+
+
 def _print_presets(root: Path) -> None:
     persona = read_persona(root)
     active = persona.get("preset") or "-"
@@ -1037,6 +1092,15 @@ def build_parser() -> argparse.ArgumentParser:
     ing.add_argument("--request-line", default="")
     ing.add_argument("--json", action="store_true", help="이벤트 JSON 출력")
     ing.set_defaults(func=cmd_ingest)
+
+    co = sub.add_parser("collect", help="켜 둔 출처(config/sources.yaml)에서 새 글감 자동 수집", parents=[common])
+    co.add_argument("--limit", type=int, help="출처당 가져올 최대 건수(기본: sources.yaml 의 limit)")
+    co.add_argument("--ai", action="store_true",
+                    help="상위 N건을 Gemini 로 판정(무료 한도 보호 — 기본은 수집+1차 검사만)")
+    co.add_argument("--source", action="append", help="이 출처 id 만 수집(쉼표 구분, 여러 번 가능)")
+    co.add_argument("--api-key", help="Gemini API 키(기본: GOOGLE_API_KEY)")
+    co.add_argument("--json", action="store_true", help="수집 보고서 JSON 출력")
+    co.set_defaults(func=cmd_collect)
 
     rb = sub.add_parser("rubric", help="통합 글 평가 루브릭 셋팅(장르·선별/작성 트랙·항목 프롬프트·전체 지침)", parents=[common])
     rb.add_argument("action", nargs="?", default="show",

@@ -14,16 +14,19 @@ import functools
 import glob
 import hashlib
 import hmac
-import ipaddress
-import math
 import html as html_lib
+import ipaddress
 import json
+import math
 import os
 import re
 import socket
 import sqlite3
+import subprocess
+import sys
 import time
 import unicodedata
+from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse
@@ -729,6 +732,7 @@ def load_agent_seed() -> dict:
                 "model_used": run.get("model", ""),
                 "request_line": "",
             }
+    merged = merge_demo_seed(items=items, history=history, ledger=ledger, seen=seen, chosen={})
     return {
         "presets": presets,
         "persona": persona,
@@ -736,7 +740,110 @@ def load_agent_seed() -> dict:
         "items": items,
         "history": history,
         "seen": seen,
+        "chosen": merged["chosen"],
+        "drafts": merged["drafts"],
+        "demo": merged["demo"],
     }
+
+
+# ---------------------------------------------------------------------------
+# 새로 클론한 저장소의 첫 화면 — 커밋된 데모 시드
+#
+# `outputs/ready/`(재료 팩)와 `state/`(판정 이력)는 .gitignore 로 저장소에 없다.
+# 그래서 새 PC 에서 클론해 처음 띄우면 채택 글감·초안이 0건으로 보인다.
+# 커밋되는 `mini_app/seed_demo.json` 을 그 자리에만 채워 넣어 해결한다.
+# - 실제 자산이 있는 항목은 건드리지 않는다(데모는 빈 자리만 채우는 폴백).
+# - 이력·원장이 비었을 때만 데모 이력·원장을 쓴다.
+# - 초안 테이블이 비었을 때만 데모 초안을 넣는다(seed() 참고).
+# - 테스트는 COLUMNIST_AGENT_ROOT 를 임시 저장소로 바꾸므로 이 파일을 보지 않는다.
+# ---------------------------------------------------------------------------
+DEMO_SEED_PATHS = ("mini_app/seed_demo.json", "data/demo_seed.json")
+
+
+def demo_seed_path() -> str:
+    for rel in DEMO_SEED_PATHS:
+        path = os.path.join(AGENT_ROOT, rel)
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+def load_demo_seed() -> dict:
+    path = demo_seed_path()
+    if not path:
+        return {}
+    data = read_json(path, {})
+    return data if isinstance(data, dict) else {}
+
+
+def merge_demo_seed(items: dict, history: list, ledger: list, seen: dict, chosen: dict) -> dict:
+    """데모 시드를 빈 자리에만 병합한다. 병합 결과(초안·선택·상태)를 돌려준다."""
+    demo = load_demo_seed()
+    result = {"chosen": dict(chosen or {}), "drafts": [], "demo": None}
+    if not demo:
+        return result
+    for eid, item in (demo.get("items") or {}).items():
+        if not isinstance(item, dict) or not eid:
+            continue
+        current = items.get(eid)
+        # 실제 재료 팩·판정이 있는 항목은 그대로 둔다(방향·근거가 없으면 빈 자리로 본다).
+        if current is None or not (current.get("angles") or current.get("facts")):
+            items[eid] = dict(item)
+    if not history:
+        history.extend(demo.get("history") or [])
+    if not ledger:
+        ledger.extend(demo.get("ledger") or [])
+    for key, value in (demo.get("seen") or {}).items():
+        seen.setdefault(key, value)
+    for key, value in (demo.get("chosen") or {}).items():
+        result["chosen"].setdefault(key, value)
+    result["drafts"] = list(demo.get("drafts") or [])
+    result["demo"] = {"path": demo_seed_path(), "version": demo.get("version", 1),
+                      "items": len(items), "note": demo.get("note", "")}
+    return result
+
+
+def seed_demo_drafts(conn: sqlite3.Connection, drafts: list) -> int:
+    """초안 테이블이 비었을 때만 데모 초안과 대화 기록을 넣는다. 넣은 건수를 돌려준다."""
+    if not drafts:
+        return 0
+    if int(conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] or 0):
+        return 0
+    state = rubric_state(conn, _kv_get(conn, "persona", {}) or {})
+    inserted = 0
+    with _tx(conn):
+        for draft in drafts:
+            draft_id = str((draft or {}).get("draft_id") or "")
+            if not draft_id:
+                continue
+            revisions = [r for r in (draft.get("revisions") or []) if isinstance(r, dict)]
+            latest = ""
+            for rev in revisions:
+                if rev.get("kind") == "draft":
+                    latest = str(rev.get("content") or latest)
+            seq = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM drafts").fetchone()[0] or 0) + 1
+            conn.execute(
+                "INSERT INTO drafts (seq, draft_id, event_id, title, angle_label, content, model_used, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (seq, draft_id, str(draft.get("event_id") or ""), str(draft.get("title") or ""),
+                 str(draft.get("angle_label") or ""), latest, str(draft.get("model_used") or ""),
+                 str(draft.get("created_at") or now_iso())),
+            )
+            for rev in revisions:
+                kind = str(rev.get("kind") or "draft")
+                score = None
+                if kind == "draft":
+                    try:
+                        score = rubric_score_summary(rubric_evaluate(state, str(rev.get("content") or "")))
+                    except Exception:
+                        score = None
+                _insert_revision(
+                    conn, draft_id, kind, content=str(rev.get("content") or ""),
+                    comment=str(rev.get("comment") or ""), model_used=str(rev.get("model_used") or ""),
+                    score=score, created_at=str(rev.get("created_at") or now_iso()),
+                )
+            inserted += 1
+    return inserted
 
 
 def seed(conn: sqlite3.Connection) -> None:
@@ -747,9 +854,14 @@ def seed(conn: sqlite3.Connection) -> None:
     _kv_set(conn, "items", data["items"])
     _kv_set(conn, "history", data["history"])
     _kv_set(conn, "seen", data["seen"])
-    _kv_set(conn, "chosen", {})
+    _kv_set(conn, "chosen", data.get("chosen") or {})
     _kv_set(conn, "analyzed_log", [])
     _kv_set(conn, "seq_counter", max([int(it.get("seq", 0)) for it in data["items"].values()] or [0]))
+    # 데모 시드의 초안·대화 기록(초안 테이블이 비었을 때만)
+    try:
+        seed_demo_drafts(conn, data.get("drafts") or [])
+    except Exception:  # 시드 실패가 앱 기동을 막지 않게 한다
+        pass
     _kv_set(conn, "seeded", "1")
 
 
@@ -1179,6 +1291,9 @@ def build_view() -> dict:
         "drafts_count": len(drafts),
         "server_key_available": env_key_allowed() and bool((os.environ.get("GOOGLE_API_KEY") or "").strip()),
         "model": GEMINI_MODEL,
+        "sources": sources_view(),
+        "publish": publish_status(),
+        "demo_seed": ({"loaded": True, "path": demo_seed_path()} if demo_seed_path() else {"loaded": False}),
         "model_chain": [m for m, _cfg, _cap in GEMINI_CHAIN],
         "rubric": _rubric_for_view(persona),
         "promotion_threshold": PROMOTION_THRESHOLD,
@@ -2970,24 +3085,75 @@ def _safe_requests_get(url: str, timeout: float, headers: dict):
     return None, "리다이렉트가 너무 많습니다"
 
 
+def _yt_api_transcript(vid: str) -> tuple[str, str]:
+    """youtube-transcript-api 가 설치돼 있으면 그 경로로 자막. (자막, 사유).
+
+    미니앱 서버에 패키지가 없으면 사유에 '미설치'를 남겨 PC 진단에서 구분되게 한다.
+    """
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
+    except Exception:
+        return "", "youtube-transcript-api 미설치"
+    try:
+        if hasattr(YouTubeTranscriptApi, "get_transcript"):
+            rows = YouTubeTranscriptApi.get_transcript(vid, languages=["ko", "en"])
+        else:
+            fetched = YouTubeTranscriptApi().fetch(vid, languages=["ko", "en"])
+            rows = getattr(fetched, "snippets", None) or list(fetched)
+        pieces = []
+        for row in rows if isinstance(rows, (list, tuple)) else []:
+            pieces.append(str(row.get("text") if isinstance(row, dict) else getattr(row, "text", "")))
+        text = re.sub(r"\s+", " ", " ".join(pieces)).strip()
+        return (text, "") if text else ("", "자막이 비어 있음")
+    except Exception as exc:
+        return "", f"{type(exc).__name__}: {str(exc)[:100]}"
+
+
+def _yt_diag_note(steps: list[dict]) -> str:
+    labels = {
+        "transcript_api": "자막 패키지",
+        "page": "유튜브 페이지",
+        "captions": "자막 트랙",
+        "file_data": "Gemini 영상 인식",
+    }
+    bits = []
+    for step in steps:
+        name = labels.get(str(step.get("step")), str(step.get("step")))
+        bits.append(f"{name} O" if step.get("ok") else f"{name} X({step.get('detail') or '실패'})")
+    return " · ".join(bits)
+
+
 def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None = None) -> dict:
-    """자막 → Gemini file_data 직접 인식(키가 있을 때 1회) → 본문 붙여넣기 안내 순으로 처리한다."""
+    """자막(패키지 → 페이지) → Gemini file_data 직접 인식(키가 있을 때 1회) → 본문 붙여넣기 안내.
+
+    단계별 성패를 `diagnostics` 로 함께 돌려줘 화면·로그에서 원인을 구분할 수 있게 한다.
+    """
     vid = _yt_video_id(url)
     if not vid:
-        return {"status": "fetch_failed", "media": "youtube", "note": "YouTube 영상 id 를 찾지 못했습니다."}
+        return {"status": "fetch_failed", "media": "youtube", "note": "YouTube 영상 id 를 찾지 못했습니다.",
+                "diagnostics": [{"step": "page", "ok": False, "detail": "영상 id 없음"}]}
+    steps: list[dict] = []
+    api_text, api_err = _yt_api_transcript(vid)
+    steps.append({"step": "transcript_api", "ok": bool(api_text), "detail": api_err or "자막 O"})
     left = max(1.0, budget - (time.time() - started))
     try:
         resp = requests.get(f"https://www.youtube.com/watch?v={vid}&hl=ko",
                             timeout=min(3.5, left), headers={"User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9"})
     except Exception as exc:
-        return {"status": "fetch_failed", "media": "youtube", "note": f"유튜브 페이지를 읽지 못했습니다({type(exc).__name__})."}
+        steps.append({"step": "page", "ok": False, "detail": f"{type(exc).__name__}"})
+        return {"status": "fetch_failed", "media": "youtube",
+                "note": f"유튜브 페이지를 읽지 못했습니다({type(exc).__name__}). 본문을 붙여 넣어 주세요.",
+                "diagnostics": steps}
     html = resp.text[:400000]
     player = _yt_player(html)
     details = player.get("videoDetails") or {}
     title = details.get("title") or _html_meta(html, "og:title")
     tracks = (((player.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}).get("captionTracks") or [])
+    steps.append({"step": "page", "ok": True, "detail": f"HTTP {resp.status_code}"})
+    steps.append({"step": "captions", "ok": bool(tracks), "detail": f"자막 트랙 {len(tracks)}개"})
     order = {"ko": 0, "ko-KR": 0, "en": 1, "en-US": 1}
     tracks = sorted(tracks, key=lambda t: order.get(t.get("languageCode"), 9))
+    caption_error = ""
     for track in tracks:
         base = track.get("baseUrl") or ""
         if not base or urlparse(base).scheme.lower() not in ("http", "https"):
@@ -2995,7 +3161,8 @@ def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None =
         left = max(0.8, budget - (time.time() - started))
         try:
             cap = requests.get(base + "&fmt=json3", timeout=min(2.6, left), headers={"User-Agent": UA})
-        except Exception:
+        except Exception as exc:
+            caption_error = f"자막 응답 {type(exc).__name__}"
             continue
         payload = (cap.text or "").strip()
         text = ""
@@ -3009,8 +3176,14 @@ def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None =
             pieces = re.findall(r"(?is)<text[^>]*>(.*?)</text>", payload)
             text = re.sub(r"\s+", " ", " ".join(html_lib.unescape(re.sub(r"(?s)<[^>]+>", "", p)) for p in pieces)).strip()
         if text:
+            steps.append({"step": "captions", "ok": True, "detail": f"{track.get('languageCode')} 자막 O"})
             return {"status": "ok", "media": "youtube", "title": title, "body": text,
-                    "method": f"youtube_captions:{track.get('languageCode')}", "note": ""}
+                    "method": f"youtube_captions:{track.get('languageCode')}", "note": "", "diagnostics": steps}
+    if caption_error:
+        steps.append({"step": "captions", "ok": False, "detail": caption_error})
+    if api_text:
+        return {"status": "ok", "media": "youtube", "title": title, "body": api_text,
+                "method": "youtube_transcript_api", "note": "", "diagnostics": steps}
     # 자막이 없을 때 — Gemini 키가 있으면 영상 자체를 file_data.file_uri 로 1회 넘겨 본다.
     if not key:
         try:
@@ -3021,10 +3194,16 @@ def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None =
         left = max(1.0, min(FILE_DATA_TIMEOUT, 9.4 - (time.time() - started)))
         body, model = gemini_video_transcript(key, url, timeout=left)
         if body:
+            steps.append({"step": "file_data", "ok": True, "detail": f"모델 {model}"})
             return {"status": "ok", "media": "youtube", "title": title, "body": body[:8000],
-                    "method": f"youtube_file_data({model})", "note": ""}
+                    "method": f"youtube_file_data({model})", "note": "", "diagnostics": steps}
+        steps.append({"step": "file_data", "ok": False,
+                      "detail": f"응답 없음(시간 초과 {FILE_DATA_TIMEOUT:g}초·비공개·연령 제한·길이 제한 중 하나)"})
+    else:
+        steps.append({"step": "file_data", "ok": False, "detail": "GOOGLE_API_KEY 없음"})
     return {"status": "no_captions", "media": "youtube", "title": title,
-            "note": "이 영상은 자막을 받지 못했습니다(무자막 또는 접근 제한). 본문을 붙여 넣어 주세요."}
+            "note": "자막을 받지 못했습니다 — " + _yt_diag_note(steps) + ". 본문을 붙여 넣어 주세요.",
+            "diagnostics": steps}
 
 
 def _fetch_threads(html: str) -> dict:
@@ -3394,6 +3573,414 @@ def normalize_counterargument(raw) -> dict:
             cov = "missing"
         return {"text": str(raw.get("text") or ""), "coverage": cov}
     return {"text": "", "coverage": "missing"}
+
+
+# ---------------------------------------------------------------------------
+# 글감 출처 — config/sources.yaml 켜기/끄기 + [지금 가져오기]
+# ---------------------------------------------------------------------------
+
+def _sources_module():
+    """저장소의 `src.ingest.sources` 를 불러온다(저장소가 없으면 None)."""
+    root = os.path.abspath(AGENT_ROOT or "")
+    if root and os.path.isdir(os.path.join(root, "src")) and root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from src.ingest import sources as sources_mod  # type: ignore
+        return sources_mod
+    except Exception:
+        return None
+
+
+def sources_view() -> dict:
+    """설정 화면용 — 출처 목록·스케줄·마지막 수집 결과. 실패해도 화면을 막지 않는다."""
+    mod = _sources_module()
+    if mod is None:
+        return {"available": False, "sources": [], "last_run": {}, "error": "저장소의 src/ 를 찾지 못했습니다."}
+    try:
+        cfg = mod.load_config(AGENT_ROOT)
+    except Exception as exc:
+        return {"available": False, "sources": [], "last_run": {}, "error": f"sources.yaml 을 읽지 못했습니다: {exc}"}
+    rows = []
+    for src in cfg.get("sources") or []:
+        rows.append({
+            "id": src["id"], "name": src["name"], "type": src["type"], "url": src["url"],
+            "site": src.get("site", ""), "enabled": bool(src.get("enabled")),
+            "limit": src.get("limit"), "schedule": src.get("schedule", ""),
+            "schedule_kst": mod.format_schedule_kst(src.get("schedule", ""), cfg["defaults"].get("schedule", "")),
+        })
+    return {"available": True, "sources": rows, "path": cfg.get("path", ""),
+            "defaults": cfg.get("defaults", {}), "last_run": mod.last_run(AGENT_ROOT),
+            "ai_key": bool((os.environ.get("GOOGLE_API_KEY") or "").strip())}
+
+
+@app.get("/api/sources")
+def api_sources_get():
+    view = sources_view()
+    return jsonify(ok=True, **view)
+
+
+@app.post("/api/sources")
+def api_sources_post():
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "list")
+    mod = _sources_module()
+    if mod is None:
+        return jsonify(ok=False, code="sources_unavailable",
+                       error="저장소의 src/ 를 찾지 못해 글감 출처를 다룰 수 없습니다."), 503
+    if action in ("toggle", "enable", "disable"):
+        source_id = str(data.get("id") or "").strip()
+        enabled = data.get("enabled")
+        if enabled is None:
+            enabled = action == "enable"
+        try:
+            source = mod.set_enabled(AGENT_ROOT, source_id, bool(enabled))
+        except Exception as exc:
+            return jsonify(ok=False, code="source_toggle_failed", error=f"출처를 바꾸지 못했습니다: {exc}"), 400
+        view = sources_view()
+        return jsonify(ok=True, action="toggle", source={"id": source["id"], "enabled": source["enabled"]},
+                       message=f"{source['name']} 를 {'켰습니다' if source['enabled'] else '껐습니다'} · config/sources.yaml 에 저장",
+                       **view)
+    if action == "collect":
+        limit = data.get("limit")
+        try:
+            limit = int(limit) if limit not in (None, "") else None
+        except (TypeError, ValueError):
+            limit = None
+        try:
+            report = mod.collect(
+                AGENT_ROOT, offline=bool(data.get("offline")), ai=bool(data.get("ai")), limit=limit,
+                api_key=(request.headers.get("X-Gemini-Key") or None),
+            )
+        except Exception as exc:
+            return jsonify(ok=False, code="collect_failed", error=f"수집하지 못했습니다: {exc}"), 502
+        s = report.get("summary") or {}
+        message = (f"신규 {s.get('new', 0)}건 · 중복 {s.get('duplicates', 0)}건 · 오류 {s.get('errors', 0)}건"
+                   if report.get("ok") else report.get("message") or "수집을 마치지 못했습니다")
+        return jsonify(ok=bool(report.get("ok")), action="collect", report={k: v for k, v in report.items() if k != "new"},
+                       new=report.get("new") or [], message=message, **sources_view())
+    view = sources_view()
+    return jsonify(ok=True, **view)
+
+
+# ---------------------------------------------------------------------------
+# GitHub Pages 발행 — PAT(Contents API) 또는 로컬 git push
+# ---------------------------------------------------------------------------
+GITHUB_REPO = (os.environ.get("CCA_GITHUB_REPO") or "Daegu-Agent-Crew/columnist-curator-agent").strip()
+GITHUB_BRANCH = (os.environ.get("CCA_GITHUB_BRANCH") or "main").strip()
+PAGES_BASE = (os.environ.get("CCA_PAGES_BASE") or
+              "https://daegu-agent-crew.github.io/columnist-curator-agent/").strip()
+POSTS_DIR = "docs/posts"
+
+
+def _env_pat() -> str:
+    """서버 환경변수 PAT — `GITHUB_PAT` 만 본다(실행 환경의 GH_TOKEN 은 쓰지 않는다)."""
+    return (os.environ.get("GITHUB_PAT") or "").strip()
+
+
+def resolve_pat(payload: dict | None = None) -> str:
+    """PAT 순서: 요청 헤더 X-GitHub-Pat → 본문 github_pat → 환경변수 GITHUB_PAT."""
+    payload = payload or {}
+    for value in (request.headers.get("X-GitHub-Pat"), payload.get("github_pat"), _env_pat()):
+        value = (value or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def publish_status() -> dict:
+    root = os.path.abspath(AGENT_ROOT or "")
+    return {
+        "repo": GITHUB_REPO,
+        "branch": GITHUB_BRANCH,
+        "pages_base": PAGES_BASE,
+        "env_pat": bool(_env_pat()),
+        "local_git": os.path.isdir(os.path.join(root, ".git")),
+    }
+
+
+def slugify_title(title: str, fallback: str = "post") -> str:
+    text = unicodedata.normalize("NFKD", str(title or ""))
+    ascii_only = text.encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only.lower()).strip("-")
+    if not slug:  # 한글 제목에는 영문·숫자가 없다 → draft id 기반 안정 slug
+        slug = f"{fallback}-{hashlib.sha1(str(title or '').encode('utf-8')).hexdigest()[:6]}"
+    return slug[:60].strip("-") or fallback
+
+
+def _md_inline(text: str) -> str:
+    escaped = html_lib.escape(str(text or ""))
+    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    return escaped
+
+
+def render_markdown(text: str) -> str:
+    """발행용 최소 마크다운 → HTML(제목·목록·인용·강조). 외부 의존성 없음."""
+    out: list[str] = []
+    para: list[str] = []
+    items: list[str] = []
+
+    def flush() -> None:
+        if para:
+            out.append("<p>" + "<br>".join(para) + "</p>")
+            para.clear()
+        if items:
+            out.append("<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>")
+            items.clear()
+
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            flush()
+            continue
+        heading = re.match(r"^(#{1,4})\s+(.*)$", line)
+        if heading:
+            flush()
+            level = min(6, len(heading.group(1)) + 1)
+            out.append(f"<h{level}>{_md_inline(heading.group(2))}</h{level}>")
+            continue
+        quote = re.match(r"^>\s?(.*)$", line)
+        if quote:
+            flush()
+            out.append(f"<blockquote>{_md_inline(quote.group(1))}</blockquote>")
+            continue
+        bullet = re.match(r"^[-*]\s+(.*)$", line)
+        if bullet:
+            if para:
+                flush()
+            items.append(_md_inline(bullet.group(1)))
+            continue
+        para.append(_md_inline(line))
+    flush()
+    return "\n".join(out)
+
+
+_POST_CSS = (
+    "body{margin:0;background:#faf7f2;color:#1b1a17;font-family:'Pretendard',-apple-system,'Apple SD Gothic Neo',sans-serif;"
+    "line-height:1.75}main{max-width:720px;margin:0 auto;padding:48px 20px 80px}"
+    "h1{font-size:1.9rem;line-height:1.35;margin:0 0 10px;letter-spacing:-.01em}"
+    ".meta{font-size:.82rem;color:#6b655c;margin-bottom:28px}"
+    "h2{font-size:1.25rem;margin:34px 0 10px}p{margin:0 0 18px}"
+    "blockquote{margin:22px 0;padding:12px 16px;border-left:3px solid #c2410c;background:#f3ede4;color:#3f3a33}"
+    "ul{padding-left:22px}li{margin:6px 0}code{background:#f0e9df;padding:1px 4px;border-radius:3px}"
+    "footer{margin-top:56px;border-top:1px solid #ddd3c5;padding-top:16px;font-size:.82rem;color:#6b655c}"
+    "a{color:#c2410c}"
+)
+
+
+def render_post_html(*, title: str, body: str, date: str, source: str = "", angle: str = "") -> str:
+    meta_bits = [date]
+    if angle:
+        meta_bits.append("방향 · " + angle)
+    if source:
+        meta_bits.append("출처 · " + source)
+    return (
+        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        f"<title>{html_lib.escape(title)}</title><style>{_POST_CSS}</style></head><body><main>"
+        f"<h1>{html_lib.escape(title)}</h1>"
+        f"<div class=\"meta\">{html_lib.escape(' · '.join(meta_bits))}</div>"
+        f"{render_markdown(body)}"
+        f"<footer><a href=\"./index.html\">글 목록</a> · 전속 칼럼니스트 데스크</footer>"
+        "</main></body></html>"
+    )
+
+
+def render_index_html(entries: list[dict]) -> str:
+    rows = []
+    for e in sorted(entries, key=lambda x: (x.get("date", ""), x.get("title", "")), reverse=True):
+        rows.append(
+            f"<li><a href=\"./{html_lib.escape(str(e.get('slug', '')))}.html\">{html_lib.escape(str(e.get('title', '')))}</a>"
+            f"<span class=\"d\">{html_lib.escape(str(e.get('date', '')))}</span></li>"
+        )
+    return (
+        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>발행한 글 · 전속 칼럼니스트 데스크</title>"
+        f"<style>{_POST_CSS}ul.list{{list-style:none;padding:0}}"
+        "ul.list li{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid #e7ded1;padding:12px 0}"
+        ".d{font-size:.78rem;color:#6b655c;margin-left:auto}</style></head><body><main>"
+        "<h1>발행한 글</h1><div class=\"meta\">전속 칼럼니스트 데스크가 GitHub Pages에 올린 글 목록</div>"
+        f"<ul class=\"list\">{''.join(rows) or '<li>아직 발행한 글이 없습니다.</li>'}</ul>"
+        "</main></body></html>"
+    )
+
+
+def build_publish_payload(draft: dict, content: str) -> dict:
+    """초안 → 발행 파일 3종(md·html·index)과 목록 항목. 경로는 저장소 기준 상대경로."""
+    title = str(draft.get("title") or "").strip() or "제목 없음"
+    date = today_str()
+    slug = f"{date}-{slugify_title(title, str(draft.get('draft_id') or 'post').lower())}"
+    body = str(content or "").strip()
+    entry = {
+        "draft_id": str(draft.get("draft_id") or ""), "title": title, "slug": slug, "date": date,
+        "angle": str(draft.get("angle_label") or ""), "url": f"{PAGES_BASE}posts/{slug}.html",
+    }
+    md = (f"# {title}\n\n- 발행일: {date}\n- 방향: {entry['angle'] or '-'}\n- 초안: {entry['draft_id']}\n\n{body}\n")
+    html = render_post_html(title=title, body=body, date=date, angle=entry["angle"])
+    return {
+        "entry": entry,
+        "path_md": f"{POSTS_DIR}/{slug}.md",
+        "path_html": f"{POSTS_DIR}/{slug}.html",
+        "md": md,
+        "html": html,
+    }
+
+
+def _github_headers(pat: str) -> dict:
+    return {
+        "Authorization": f"Bearer {pat}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ConstitutionalCuratorDesk/1.2",
+    }
+
+
+def _github_get_file(repo: str, path: str, pat: str, branch: str) -> tuple[str, str]:
+    """(내용, sha). 파일이 없으면 ("", "."). 오류는 예외로 알린다."""
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    resp = requests.get(url, headers=_github_headers(pat), params={"ref": branch}, timeout=20)
+    if resp.status_code == 404:
+        return "", ""
+    if resp.status_code >= 400:
+        raise RuntimeError(f"GitHub 읽기 실패(HTTP {resp.status_code})")
+    data = resp.json()
+    try:
+        text = b64decode(data.get("content") or "").decode("utf-8")
+    except Exception:
+        text = ""
+    return text, str(data.get("sha") or "")
+
+
+def _github_put_file(repo: str, path: str, text: str, pat: str, branch: str, message: str) -> str:
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    _, sha = _github_get_file(repo, path, pat, branch)
+    body = {"message": message, "content": b64encode(text.encode("utf-8")).decode("ascii"), "branch": branch}
+    if sha:
+        body["sha"] = sha
+    resp = requests.put(url, headers=_github_headers(pat), json=body, timeout=25)
+    if resp.status_code >= 400:
+        detail = ""
+        try:
+            detail = str((resp.json() or {}).get("message") or "")
+        except Exception:
+            detail = ""
+        raise RuntimeError(f"GitHub 쓰기 실패(HTTP {resp.status_code}{', ' + detail if detail else ''})")
+    commit = (resp.json() or {}).get("commit") or {}
+    return str(commit.get("sha") or "")
+
+
+def publish_to_github(payload: dict, pat: str, *, repo: str = GITHUB_REPO, branch: str = GITHUB_BRANCH) -> dict:
+    """PAT 으로 Contents API 에 포스트·목록을 커밋한다. 실패는 예외로."""
+    message = f"publish: {payload['entry']['title']}"[:120]
+    index_text, _ = _github_get_file(repo, f"{POSTS_DIR}/index.json", pat, branch)
+    try:
+        entries = json.loads(index_text) if index_text.strip() else []
+    except json.JSONDecodeError:
+        entries = []
+    if not isinstance(entries, list):
+        entries = []
+    entries = [e for e in entries if isinstance(e, dict) and e.get("slug") != payload["entry"]["slug"]]
+    entries.append(payload["entry"])
+    commits = [
+        _github_put_file(repo, payload["path_md"], payload["md"], pat, branch, message),
+        _github_put_file(repo, payload["path_html"], payload["html"], pat, branch, message),
+        _github_put_file(repo, f"{POSTS_DIR}/index.json",
+                         json.dumps(entries, ensure_ascii=False, indent=2) + "\n", pat, branch, message),
+        _github_put_file(repo, f"{POSTS_DIR}/index.html", render_index_html(entries), pat, branch, message),
+    ]
+    return {"ok": True, "method": "github_api", "commit": commits[-1],
+            "files": [payload["path_md"], payload["path_html"], f"{POSTS_DIR}/index.json", f"{POSTS_DIR}/index.html"]}
+
+
+def publish_to_local_git(payload: dict, *, root: str | None = None, branch: str = GITHUB_BRANCH) -> dict:
+    """로컬 저장소에 쓰고 `git add/commit/push`. 실패는 예외로."""
+    repo_root = os.path.abspath(root or AGENT_ROOT or "")
+    if not os.path.isdir(os.path.join(repo_root, ".git")):
+        raise RuntimeError("로컬 저장소(.git)가 없습니다")
+    posts = os.path.join(repo_root, POSTS_DIR)
+    os.makedirs(posts, exist_ok=True)
+    for path, text in ((payload["path_md"], payload["md"]), (payload["path_html"], payload["html"])):
+        target = os.path.join(repo_root, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    index_path = os.path.join(posts, "index.json")
+    entries: list = []
+    if os.path.exists(index_path):
+        try:
+            entries = json.loads(open(index_path, encoding="utf-8").read() or "[]")
+        except Exception:
+            entries = []
+    if not isinstance(entries, list):
+        entries = []
+    entries = [e for e in entries if isinstance(e, dict) and e.get("slug") != payload["entry"]["slug"]]
+    entries.append(payload["entry"])
+    with open(index_path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+    with open(os.path.join(posts, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(render_index_html(entries))
+
+    def git(*args: str, timeout: int = 90) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True, timeout=timeout)
+
+    git("add", POSTS_DIR)
+    commit = git("-c", "user.name=전속 칼럼니스트 데스크", "-c", "user.email=desk@localhost",
+                 "commit", "-m", f"publish: {payload['entry']['title']}"[:120], "--", POSTS_DIR)
+    committed = commit.returncode == 0
+    push = git("push", "origin", branch, timeout=120)
+    if push.returncode != 0:
+        raise RuntimeError("git push 실패: " + (push.stderr or push.stdout or "").strip()[:200])
+    return {"ok": True, "method": "local_git",
+            "commit": (commit.stdout or "").splitlines()[0][:120] if committed else "(이미 같은 내용)",
+            "files": [payload["path_md"], payload["path_html"], f"{POSTS_DIR}/index.json", f"{POSTS_DIR}/index.html"]}
+
+
+@app.post("/api/draft/publish")
+def api_draft_publish():
+    """초안을 `docs/posts/` 로 발행하고 GitHub Pages 주소를 돌려준다.
+
+    PAT(헤더 X-GitHub-Pat · 본문 github_pat · 환경변수 GITHUB_PAT)가 있으면 Contents API,
+    없으면 로컬 저장소의 `git add/commit/push`. 둘 다 안 되면 안내 문구를 돌려준다.
+    """
+    data = request.get_json(silent=True) or {}
+    draft_id = str(data.get("draft_id") or "").strip()
+    if not draft_id:
+        return jsonify(ok=False, code="bad_request", error="발행할 초안을 고르지 않았습니다."), 400
+    conn = get_db()
+    try:
+        rows = drafts_with_threads(conn)
+    finally:
+        conn.close()
+    draft = next((d for d in rows if d.get("draft_id") == draft_id), None)
+    if draft is None:
+        return jsonify(ok=False, code="no_draft", error=f"초안 {draft_id} 를 찾지 못했습니다."), 404
+    content = str(draft.get("content") or "").strip()
+    if not content:
+        return jsonify(ok=False, code="empty_draft", error="초안 본문이 비어 있습니다."), 400
+
+    payload = build_publish_payload(draft, content)
+    pat = resolve_pat(data)
+    entry = payload["entry"]
+    url = entry["url"]
+    if pat:
+        try:
+            result = publish_to_github(payload, pat)
+        except Exception as exc:
+            return jsonify(ok=False, code="publish_failed", method="github_api", url=url,
+                           error=f"GitHub에 올리지 못했습니다: {exc}"), 502
+    else:
+        try:
+            result = publish_to_local_git(payload)
+        except Exception as exc:
+            hint = ("설정 → GitHub 발행에서 PAT(저장소 contents 쓰기 권한)를 넣거나, "
+                    "이 PC 저장소에서 원격 push 권한을 확인하세요.")
+            return jsonify(ok=False, code="publish_unavailable", url=url, files=[payload["path_md"], payload["path_html"]],
+                           error=f"발행할 방법이 없습니다({exc}). {hint}"), 400
+    return jsonify(ok=True, draft_id=draft_id, title=entry["title"], slug=entry["slug"],
+                   url=url, pages_base=PAGES_BASE, method=result.get("method"),
+                   commit=result.get("commit", ""), files=result.get("files", []),
+                   message=f"GitHub Pages에 발행했습니다 · {url}")
 
 
 def _reserve_event_ids(conn: sqlite3.Connection) -> tuple[str, int]:

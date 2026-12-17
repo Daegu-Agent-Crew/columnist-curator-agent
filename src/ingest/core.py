@@ -281,10 +281,16 @@ def ingest_url(
             extracted.needs_stt = False
         else:
             extracted.status = NEEDS_STT
+            diag = extracted.meta.get("diagnostics") if isinstance(extracted.meta, dict) else None
+            step_note = ""
+            if diag:
+                step_note = " 단계: " + " · ".join(
+                    f"{d.get('step')}={'O' if d.get('ok') else 'X'}" for d in diag if isinstance(d, dict)
+                )
             extracted.reason = (
-                "자막이 없어 오디오만 추출했습니다. --stt 와 GOOGLE_API_KEY 로 전사하거나 본문을 붙여 넣으세요."
-                if not stt else "오디오 전사에 실패했습니다. 본문을 붙여 넣으세요."
-            )
+                "자막이 없어 오디오만 추출했습니다(--stt 를 켜고 GOOGLE_API_KEY 로 전사하거나 본문을 붙여 넣으세요)."
+                if not stt else "오디오 전사(STT)에 실패했습니다. 본문을 붙여 넣으세요."
+            ) + step_note
 
     status = extracted.status if extracted.status in {
         OK, FETCH_BLOCKED, FETCH_FAILED, NEEDS_STT
@@ -348,6 +354,7 @@ def to_event(
         "fetch_from_cache": bool(result.from_cache),
         "fetch_media": result.media,
         "fetch_note": result.reason,
+        "fetch_diagnostics": result.meta.get("diagnostics") or [],
         "source_hash": "sha256:" + hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()[:32],
     }
 

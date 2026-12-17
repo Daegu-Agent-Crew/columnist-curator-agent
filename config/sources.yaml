@@ -1,0 +1,42 @@
+# 글감 출처 — `curator collect` 가 켜 둔 출처에서 새 글감만 골라 모은다.
+#
+# - 기본은 무료 경로다. 피드·본문 수집 + 1차 코드 검사까지만 하고 `미판정`으로 적재한다.
+#   `--ai` 와 GOOGLE_API_KEY 가 있을 때만 상위 N건을 Gemini 로 판정한다(무료 한도 보호).
+# - 미니앱 `설정 → 글감 출처` 에서도 같은 파일의 `enabled` 를 켜고 끌 수 있다.
+# - `schedule` 은 `.github/workflows/collect.yml` 이 참고하는 표기(기본 07:00 KST = 22:00 UTC).
+#
+# type: rss | atom | web | github
+#   rss/atom = 피드 주소, web = 목록 페이지(링크 제목), github = 저장소(이슈·PR)
+defaults:
+  limit: 5
+  schedule: "0 7 * * *"
+  timeout: 12
+
+sources:
+  - id: geeknews
+    name: GeekNews
+    type: rss
+    url: https://news.hada.io/rss/news
+    site: news.hada.io
+    enabled: true
+    limit: 5
+    schedule: "0 7 * * *"
+
+  # 비활성 예시 — 켜려면 enabled: true 또는 `curator collect` 전에 미니앱 설정에서 켜기
+  - id: aitimes
+    name: AI타임스
+    type: rss
+    url: https://www.aitimes.com/rss/allArticle.xml
+    site: aitimes.com
+    enabled: false
+    limit: 5
+    schedule: "0 7 * * *"
+
+  - id: ai-agent-news
+    name: Daegu-Agent-Crew/ai-agent-news
+    type: github
+    url: https://github.com/Daegu-Agent-Crew/ai-agent-news
+    site: github.com
+    enabled: false
+    limit: 5
+    schedule: "0 7 * * *"

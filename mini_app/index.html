@@ -138,16 +138,52 @@
   .mconfirm .mbtns { display: flex; gap: 6px; }
   .mconfirm .btn { flex: 1 1 0; padding: 8px 6px; font-size: 12.5px; white-space: nowrap; }
 
-  /* ---------- 글감 추가 ---------- */
-  .addbar {
-    display: flex; align-items: center; gap: 8px; width: 100%;
-    margin: 12px 0 12px;
-    padding: 13px 14px;
-    background: var(--paper2); border: 1px solid var(--hair); border-radius: 9px;
-    font-size: 14px; font-weight: 600; color: var(--ink); text-align: left;
+  /* ---------- 글감 추가 (첫 화면 인라인) ---------- */
+  .quick {
+    display: flex; flex-direction: column; gap: 8px;
+    margin: 12px 0 12px; padding: 12px;
+    background: var(--paper2); border: 1px solid var(--hair); border-radius: 10px;
   }
-  .addbar .plus { color: var(--accent); font-size: 17px; line-height: 1; margin-top: -1px; }
-  .addbar:active { border-color: var(--rule-strong); }
+  .quickhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .quickhead strong { font-family: var(--serif); font-size: 14.5px; }
+  .quickhead span { font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .quick input {
+    width: 100%; border: 1px solid var(--rule-strong); background: var(--paper);
+    padding: 11px 12px; border-radius: 8px; font-size: 14px; line-height: 1.45;
+  }
+  .quick input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .quick .quickadd { width: 100%; padding: 12px; font-size: 14.5px; }
+  .qresult {
+    margin: 0 0 12px; border: 1px solid var(--rule-strong); background: var(--paper2);
+    border-radius: 9px; padding: 11px 12px; font-size: 13px; line-height: 1.56;
+  }
+  .qresult.ok { border-left: 3px solid var(--green); }
+  .qresult.err { border-left: 3px solid var(--accent); }
+  .qresult .rhead { font-family: var(--mono); font-size: 10.5px; color: var(--ink2); margin-bottom: 4px; }
+  .qresult .btn { margin-top: 9px; }
+  .reason {
+    border: 1px solid var(--rule-strong); border-left: 3px solid var(--accent);
+    background: var(--accent-soft); padding: 10px 12px; border-radius: 8px;
+    font-size: 12.5px; line-height: 1.6; margin: 0 0 12px; color: var(--ink);
+  }
+  .reason b { font-weight: 700; }
+  /* ---------- 발행 ---------- */
+  .pubrow { margin: 2px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+  .pubrow .btn { width: 100%; }
+  .pubmsg { font-size: 11.5px; line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+  .pubmsg a { color: var(--accent); }
+  .pubmsg.err { color: var(--accent); }
+  /* ---------- 글감 출처 ---------- */
+  .srcrow { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px dotted var(--rule); }
+  .srcrow:last-child { border-bottom: 0; }
+  .srcmeta { flex: 1 1 auto; min-width: 0; }
+  .srcname { display: block; font-family: var(--serif); font-size: 14.5px; font-weight: 700; }
+  .srcsub { display: block; font-size: 11.5px; color: var(--ink2); line-height: 1.5; overflow-wrap: anywhere; }
+  .srctoggle {
+    flex: 0 0 auto; border: 1px solid var(--rule-strong); background: transparent; color: var(--ink2);
+    border-radius: 999px; padding: 6px 11px; font-size: 11.5px; font-weight: 600;
+  }
+  .srctoggle.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
   /* ---------- 목록 ---------- */
   .list { display: flex; flex-direction: column; gap: 8px; }
@@ -526,7 +562,13 @@
     </div>
 
     <div id="tab-inbox">
-      <button class="addbar" type="button" id="addBtn"><span class="plus">＋</span><span>URL로 글감 추가</span></button>
+      <form class="quick" id="quickForm" autocomplete="off">
+        <div class="quickhead"><strong>새 글감</strong><span>URL 하나로 추가</span></div>
+        <input id="qUrl" name="url" type="url" inputmode="url" placeholder="웹 · GitHub · Threads · YouTube 주소" aria-label="URL" />
+        <input id="qRequest" name="request_line" type="text" placeholder="한 줄 요청 (선택) · 예: 실패담 중심으로, 수치가 센 쪽으로" aria-label="한 줄 요청" />
+        <button class="btn primary quickadd" type="submit" id="quickAddBtn">글감 추가</button>
+      </form>
+      <div class="qresult" id="quickResult" hidden></div>
       <div class="list" id="inboxList"></div>
     </div>
 
@@ -579,19 +621,44 @@
     </div>
 
     <div class="sect">
+      <h2>글감 출처</h2>
+      <p class="note">매일 정해진 시각에 켜 둔 출처에서 새 글감을 모읍니다. 기본은 무료 경로(수집 + 1차 코드 검사)이고, AI 판정은 바로 아래 버튼이 아니라 저장소에서 <code>collect --ai</code> 로 돌립니다.</p>
+      <div id="sourceList"></div>
+      <div class="btnrow" style="margin-top:12px">
+        <button class="btn primary" type="button" id="sourceCollect">지금 가져오기</button>
+      </div>
+      <div class="keyline" id="sourceStatus" style="margin-top:10px">—</div>
+    </div>
+
+    <div class="sect">
+      <h2>GitHub 발행</h2>
+      <p class="note">초안함의 <b>GitHub Pages에 발행</b> 버튼은 이 순서로 올립니다 — ① 여기 넣은 PAT(또는 서버 환경변수 <code>GITHUB_PAT</code>)로 GitHub에 커밋, ② 없으면 이 PC 저장소에서 <code>git push</code>. PAT은 이 기기 브라우저에만 저장되고 요청 헤더로만 서버에 전달됩니다.</p>
+      <div class="field">
+        <label for="patInput">GitHub PAT <span class="opt">(repo contents 쓰기)</span></label>
+        <input id="patInput" type="password" placeholder="붙여 넣기" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="keyline" id="patStatus">—</div>
+      <div class="btnrow">
+        <button class="btn primary" id="patSave" type="button">이 기기에 저장</button>
+        <button class="btn" id="patClear" type="button">지우기</button>
+      </div>
+    </div>
+
+    <div class="sect">
       <h2>이미 쓴 글 목록</h2>
       <div class="ledger-list" id="ledgerList"></div>
     </div>
   </section>
 </div>
 
-<!-- ================= 글감 추가 시트 ================= -->
+<!-- ================= 글감 추가 시트 (수집 실패 시 본문 붙여넣기) ================= -->
 <div class="overlay" id="overlay"></div>
-<aside class="sheet" id="addSheet" aria-label="글감 추가" hidden>
+<aside class="sheet" id="addSheet" aria-label="본문 붙여넣기" hidden>
   <div class="sheet-head">
-    <h3>글감 추가</h3>
+    <h3 id="sheetTitle">본문 붙여넣기</h3>
     <button class="sheet-close" type="button" id="addClose">닫기</button>
   </div>
+  <div class="reason" id="pasteReason" hidden></div>
   <form id="analyzeForm" autocomplete="off">
     <div class="field">
       <label for="fUrl">URL 한 줄</label>
@@ -602,7 +669,7 @@
       <input id="fRequest" name="request_line" type="text" placeholder="예: 실패담 중심으로, 수치가 센 쪽으로" />
     </div>
     <button class="linkbtn" type="button" id="pasteToggle" aria-expanded="false" style="padding-left:0">
-      <span>접근 제한·타임아웃이면 본문 붙여넣기</span><span class="caret">▾</span>
+      <span>본문 직접 붙여넣기</span><span class="caret">▾</span>
     </button>
     <div class="pastebox" id="pasteArea" hidden>
       <div class="field">
@@ -625,7 +692,7 @@
       </div>
     </div>
     <div class="btnrow" style="margin-top:6px">
-      <button class="btn primary" type="submit" id="analyzeBtn" style="flex:1 1 auto">분석 시작</button>
+      <button class="btn primary" type="submit" id="analyzeBtn" style="flex:1 1 auto">글감 추가</button>
     </div>
   </form>
   <div id="analyzeResult" hidden></div>
@@ -638,6 +705,7 @@
   'use strict';
 
   var LS_KEY = 'cc_gemini_key_v1';
+  var LS_PAT = 'cc_github_pat_v1';
   var S = {
     data: window.initialData || null,
     tab: 'inbox',
@@ -667,6 +735,8 @@
   }
   function getKey() { try { return localStorage.getItem(LS_KEY) || ''; } catch (e) { return ''; } }
   function setKey(v) { try { if (v) localStorage.setItem(LS_KEY, v); else localStorage.removeItem(LS_KEY); } catch (e) {} }
+  function getPat() { try { return localStorage.getItem(LS_PAT) || ''; } catch (e) { return ''; } }
+  function setPat(v) { try { if (v) localStorage.setItem(LS_PAT, v); else localStorage.removeItem(LS_PAT); } catch (e) {} }
   function hasKey() { return !!getKey() || !!(S.data && S.data.server_key_available); }
   function cssq(v) { return (window.CSS && CSS.escape) ? CSS.escape(String(v)) : String(v).replace(/"/g, '\\"'); }
 
@@ -683,6 +753,8 @@
     var headers = { 'Content-Type': 'application/json' };
     var k = getKey();
     if (k) headers['X-Gemini-Key'] = k;
+    var pat = getPat();
+    if (pat) headers['X-GitHub-Pat'] = pat;
     var init = { method: opts.method || 'GET', headers: headers };
     if (opts.body) init.body = JSON.stringify(opts.body);
     return fetch(path, init).then(function (res) {
@@ -1064,7 +1136,11 @@
     $('#view-desk').hidden = true;
     $('#view-settings').hidden = false;
     $('#keyInput').value = getKey();
+    var patInput = $('#patInput');
+    if (patInput) patInput.value = getPat();
     renderSettings();
+    renderSources();
+    renderPatline();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
@@ -1137,6 +1213,10 @@
             '<button class="btn" type="button" data-act="copy_draft" data-draft="' + esc(d.draft_id) + '">복사</button>' +
             '<button class="btn ghost" type="button" data-act="redo_draft" data-draft="' + esc(d.draft_id) + '">다시 쓰기</button>' +
           '</span>' +
+        '</div>' +
+        '<div class="pubrow">' +
+          '<button class="btn" type="button" data-act="publish_draft" data-draft="' + esc(d.draft_id) + '">GitHub Pages에 발행</button>' +
+          '<div class="pubmsg" id="pub-' + esc(d.draft_id) + '"></div>' +
         '</div>' +
         '<div class="draft-text">' + paras(body) + '</div>' +
         threadHtml(d) +
@@ -1438,13 +1518,41 @@
   }
 
   /* ---------- 글감 추가 ---------- */
-  function openAdd() {
+  function diagText(steps) {
+    var label = { youtube_transcript_api: '자막 패키지', youtube_web_page: '유튜브 페이지', gemini_file_data: 'Gemini 인식', ytdlp: 'yt-dlp', transcript_api: '자막 패키지', page: '유튜브 페이지', captions: '자막 트랙', file_data: 'Gemini 인식' };
+    return (steps || []).map(function (s) {
+      var name = label[s.step] || s.step;
+      return name + (s.ok ? ' OK' : ' 실패(' + (s.detail || '사유 없음') + ')');
+    }).join(' · ');
+  }
+  function openAdd(opts) {
+    opts = opts || {};
     S.addOpen = true;
+    var auto = !!opts.reason;
+    $('#sheetTitle').textContent = auto ? '본문 붙여넣기' : '글감 추가';
+    var box = $('#pasteReason');
+    if (auto) {
+      var media = (opts.fetch && opts.fetch.media) || 'URL';
+      box.hidden = false;
+      box.innerHTML = '<b>자동으로 본문을 가져오지 못했습니다</b> · ' + esc(media) + '<br>' +
+        esc(plain(opts.reason)) +
+        (opts.fetch && opts.fetch.diagnostics && opts.fetch.diagnostics.length
+          ? '<br><span style="font-family:var(--mono);font-size:10px">' + esc(diagText(opts.fetch.diagnostics)) + '</span>' : '');
+    } else {
+      box.hidden = true;
+      box.innerHTML = '';
+    }
+    if (opts.url !== undefined) $('#fUrl').value = opts.url || '';
+    if (opts.request !== undefined) $('#fRequest').value = opts.request || '';
+    if (opts.title) $('#fTitle').value = opts.title;
+    if (auto) showPasteArea(true);
+    else { $('#pasteArea').hidden = true; $('#pasteToggle').setAttribute('aria-expanded', 'false'); }
+    S.result = null;
     $('#overlay').classList.add('open');
     $('#addSheet').hidden = false;
     requestAnimationFrame(function () { $('#addSheet').classList.add('open'); });
     renderAnalyzeResult();
-    setTimeout(function () { var u = $('#fUrl'); if (u) u.focus(); }, 240);
+    setTimeout(function () { var t = auto ? $('#fTitle') : $('#fUrl'); if (t) t.focus(); }, 240);
   }
   function closeAdd() {
     S.addOpen = false;
@@ -1458,6 +1566,60 @@
     area.hidden = false;
     $('#pasteToggle').setAttribute('aria-expanded', 'true');
     if (focus) { var t = $('#fBody'); if (t) t.focus(); }
+  }
+  /* ---------- 첫 화면 인라인 입력 ---------- */
+  function showQuickResult(r) {
+    var box = $('#quickResult');
+    if (!box) return;
+    box.hidden = false;
+    box.className = 'qresult' + (r.kind ? ' ' + r.kind : '');
+    box.innerHTML = (r.head ? '<div class="rhead">' + esc(r.head) + '</div>' : '') +
+      '<div>' + esc(plain(r.text || '')) + '</div>' +
+      (r.eventId ? '<div><button class="btn" type="button" data-jump="' + esc(r.eventId) + '">글감 열기 →</button></div>' : '');
+  }
+  function hideQuickResult() {
+    var box = $('#quickResult');
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = '';
+  }
+  function submitQuick(ev) {
+    ev.preventDefault();
+    var btn = $('#quickAddBtn');
+    if (btn.disabled) return;
+    var url = $('#qUrl').value.trim();
+    var req = $('#qRequest').value.trim();
+    if (!url) { toast('URL 한 줄을 넣어 주세요'); $('#qUrl').focus(); return; }
+    btn.disabled = true;
+    btn.textContent = '가는 중…';
+    showQuickResult({ head: '수집 중', text: '1차 검사 → AI 분석을 진행합니다.' });
+    api('api/analyze', { method: 'POST', body: { url: url, request_line: req } }).then(function (r) {
+      btn.disabled = false;
+      btn.textContent = '글감 추가';
+      var b = r.body || {};
+      if (r.status !== 200 || !b.ok) {
+        if (b.code === 'needs_paste') {
+          hideQuickResult();
+          openAdd({ url: url, request: req, title: b.title || '', reason: b.error || '본문을 가져오지 못했습니다.', fetch: b.fetch || null });
+          toast('본문을 붙여 넣으면 이어서 분석합니다');
+          return;
+        }
+        if (b.code === 'no_key') {
+          showQuickResult({ kind: 'err', head: 'Gemini 키 없음 · 1차 검사만 마쳤습니다', text: '설정에서 Gemini 키를 넣으면 선별까지 진행합니다.' });
+          return;
+        }
+        showQuickResult({ kind: 'err', head: '실패 · ' + (b.code || ('HTTP ' + r.status)), text: b.error || '글감을 추가하지 못했습니다.' });
+        return;
+      }
+      if (b.blocked) {
+        showQuickResult({ head: '건너뜀 · 1차 검사에서 걸림 · ' + (b.event_id || ''), text: b.message || '' });
+      } else {
+        showQuickResult({ kind: 'ok', head: verdictKo(b.verdict_detail || b.verdict) + ' · ' + (b.event_id || ''), text: b.message || '', eventId: b.event_id || null });
+      }
+      $('#qUrl').value = '';
+      $('#qRequest').value = '';
+      reload();
+    });
   }
   function renderAnalyzeResult() {
     var box = $('#analyzeResult');
@@ -1497,7 +1659,7 @@
     api('api/analyze', { method: 'POST', body: payload }).then(function (r) {
       S.analyzing = false;
       btn.disabled = false;
-      btn.textContent = '분석 시작';
+      btn.textContent = '글감 추가';
       var b = r.body || {};
       if (r.status !== 200 || !b.ok) {
         if (b.code === 'needs_paste') {
@@ -1544,7 +1706,121 @@
     });
   }
 
-  /* ---------- 탭 / 메뉴 ---------- */
+  /* ---------- 초안 발행 (GitHub Pages) ---------- */
+  function publishDraft(id, btn) {
+    if (!id) return;
+    var box = document.getElementById('pub-' + id);
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.textContent = '발행 중…'; }
+    function reset() { if (btn) { btn.disabled = false; btn.textContent = 'GitHub Pages에 발행'; } }
+    if (box) { box.className = 'pubmsg'; box.textContent = '올리는 중…'; }
+    api('api/draft/publish', { method: 'POST', body: { draft_id: id } }).then(function (r) {
+      reset();
+      var b = r.body || {};
+      if (r.status !== 200 || !b.ok) {
+        if (box) { box.className = 'pubmsg err'; box.textContent = b.error || '발행하지 못했습니다.'; }
+        toast('발행하지 못했습니다');
+        return;
+      }
+      if (box) {
+        box.className = 'pubmsg';
+        box.innerHTML = '발행했습니다 · <a href="' + esc(b.url) + '">' + esc(b.url) + '</a>' +
+          '<br>방식 ' + esc(b.method || '') + (b.commit ? ' · 커밋 ' + esc(String(b.commit).slice(0, 12)) : '');
+      }
+      toast('GitHub Pages에 발행했습니다');
+    });
+  }
+
+  /* ---------- 설정: 글감 출처 ---------- */
+  function applySources(b) {
+    if (!S.data) return;
+    S.data.sources = {
+      available: b.available, sources: b.sources || [], last_run: b.last_run || {},
+      path: b.path || '', defaults: b.defaults || {}, ai_key: !!b.ai_key, error: b.error || ''
+    };
+  }
+  function renderSources() {
+    var box = $('#sourceList');
+    if (!box) return;
+    var s = (S.data && S.data.sources) || {};
+    if (s.available === false) {
+      box.innerHTML = '<div class="empty">' + esc(s.error || '출처 설정을 읽지 못했습니다.') + '</div>';
+      renderSourceStatus();
+      return;
+    }
+    var list = s.sources || [];
+    box.innerHTML = list.map(function (src) {
+      return '<div class="srcrow">' +
+        '<span class="srcmeta"><span class="srcname">' + esc(src.name) + '</span>' +
+        '<span class="srcsub">' + esc(src.type) + ' · ' + esc(src.schedule_kst || src.schedule || '') +
+        ' · 한 번에 ' + esc(src.limit) + '건' + (src.enabled ? '' : ' · 꺼짐') + '</span></span>' +
+        '<button type="button" class="srctoggle' + (src.enabled ? ' on' : '') + '" data-src-toggle="' + esc(src.id) + '" ' +
+        'data-src-on="' + (src.enabled ? '0' : '1') + '" aria-pressed="' + (src.enabled ? 'true' : 'false') + '">' +
+        (src.enabled ? '켜짐' : '꺼짐') + '</button></div>';
+    }).join('') || '<div class="empty">출처가 없습니다. config/sources.yaml 에 추가하세요.</div>';
+    renderSourceStatus();
+  }
+  function renderSourceStatus() {
+    var el = $('#sourceStatus');
+    if (!el) return;
+    var s = (S.data && S.data.sources) || {};
+    if (s.available === false) { el.innerHTML = '<span class="k-warn">' + esc(s.error || '출처 설정을 읽지 못했습니다.') + '</span>'; return; }
+    var last = s.last_run || {};
+    var sum = last.summary || {};
+    var when = last.at ? fmtWhen(last.at) : '';
+    el.innerHTML = (when
+      ? '마지막 수집 ' + esc(when) + ' · 신규 ' + (sum.new || 0) + '건 · 중복 ' + (sum.duplicates || 0) + '건 · 오류 ' + (sum.errors || 0) + '건'
+      : '아직 수집 기록이 없습니다') + '<br>저장 위치 ' + esc(s.path || 'config/sources.yaml');
+  }
+  function toggleSource(id, on, btn) {
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
+    api('api/sources', { method: 'POST', body: { action: 'toggle', id: id, enabled: !!on } }).then(function (r) {
+      var b = r.body || {};
+      if (r.status !== 200 || !b.ok) { toast(b.error || '출처를 바꾸지 못했습니다'); renderSources(); return; }
+      applySources(b);
+      renderSources();
+      if (b.message) toast(b.message);
+    }, function () { renderSources(); });
+  }
+  function collectNow() {
+    var btn = $('#sourceCollect');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '가져오는 중…';
+    api('api/sources', { method: 'POST', body: { action: 'collect' } }).then(function (r) {
+      btn.disabled = false;
+      btn.textContent = '지금 가져오기';
+      var b = r.body || {};
+      applySources(b);
+      renderSources();
+      if (r.status !== 200 || !b.ok) {
+        toast(b.error || b.message || '가져오지 못했습니다');
+        if (b.message) { var el = $('#sourceStatus'); if (el) el.innerHTML = '<span class="k-warn">' + esc(b.message) + '</span>'; }
+        return;
+      }
+      toast(b.message || '가져왔습니다');
+      reload();
+    }, function () {
+      btn.disabled = false;
+      btn.textContent = '지금 가져오기';
+      toast('가져오지 못했습니다');
+    });
+  }
+
+  /* ---------- 설정: GitHub PAT ---------- */
+  function renderPatline() {
+    var el = $('#patStatus');
+    if (!el) return;
+    var p = (S.data && S.data.publish) || {};
+    var local = !!getPat();
+    var line = p.env_pat ? '<span class="k-ok">서버 PAT 연결딤</span>'
+      : (local ? '<span class="k-ok">내 PAT 사용 중</span>' : '<span class="k-warn">PAT 없음 · 로컬 git push 시도</span>');
+    line += ' · ' + esc(p.repo || '') + ' · ' + esc(p.branch || 'main');
+    line += ' · ' + (p.local_git ? '로컬 저장소 있음' : '로컬 저장소 없음');
+    line += '<br>' + esc(p.pages_base || '');
+    el.innerHTML = line;
+  }
   function switchTab(name) {
     S.tab = name;
     S.view = 'desk';
@@ -1582,6 +1858,7 @@
     renderInbox();
     renderDrafts();
     renderSettings();
+    if (S.view === 'settings') { renderSources(); renderPatline(); }
     if (S.view === 'detail') renderDetail();
   }
 
@@ -1599,8 +1876,9 @@
     if ((hit = t.closest && t.closest('#settingsBtn'))) { openSettings(); return; }
     if ((hit = t.closest && t.closest('#settingsBack'))) { goDesk(); return; }
     if ((hit = t.closest && t.closest('#backBtn'))) { goDesk(); return; }
-    if ((hit = t.closest && t.closest('#addBtn'))) { openAdd(); return; }
     if ((hit = t.closest && t.closest('#addClose'))) { closeAdd(); return; }
+    if ((hit = t.closest && t.closest('[data-src-toggle]'))) { toggleSource(hit.dataset.srcToggle, hit.dataset.srcOn === '1', hit); return; }
+    if ((hit = t.closest && t.closest('#sourceCollect'))) { collectNow(); return; }
     if (t.id === 'overlay') { closeAdd(); closeMenus(); return; }
 
     if ((hit = t.closest && t.closest('#filterBtn'))) { toggleMenu($('#filterMenu'), $('#filterBtn')); return; }
@@ -1679,6 +1957,7 @@
       }
       if (kind === 'show_draft') { openDraft(hit.dataset.draft); return; }
       if (kind === 'copy_draft') { copyDraft(hit.dataset.draft); return; }
+      if (kind === 'publish_draft') { publishDraft(hit.dataset.draft, hit); return; }
       if (kind === 'copy_rev') { copyRev(hit.dataset.draft, hit.dataset.rev); return; }
       if (kind === 'redo_draft') { redoDraft(hit.dataset.draft); return; }
       doDecide(eid, kind);
@@ -1714,6 +1993,20 @@
       $('#keyInput').value = '';
       renderKeyline();
       toast('저장된 키를 지웠습니다');
+      return;
+    }
+    if (t.id === 'patSave') {
+      var pv = $('#patInput').value.trim();
+      setPat(pv);
+      renderPatline();
+      toast(pv ? '이 기기에만 PAT를 저장했습니다' : 'PAT를 비웠습니다');
+      return;
+    }
+    if (t.id === 'patClear') {
+      setPat('');
+      $('#patInput').value = '';
+      renderPatline();
+      toast('저장된 PAT를 지웠습니다');
       return;
     }
 
@@ -1798,6 +2091,7 @@
   });
 
   $('#analyzeForm').addEventListener('submit', submitAnalyze);
+  $('#quickForm').addEventListener('submit', submitQuick);
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') { closeMenus(); if (S.addOpen) closeAdd(); }
   });

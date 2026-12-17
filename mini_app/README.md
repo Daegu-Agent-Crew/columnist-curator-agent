@@ -17,7 +17,13 @@ python mini_app/app.py            # http://127.0.0.1:5055 (Flask)
   - `CCA_ALLOW_ENV_KEY=0` — 서버 `GOOGLE_API_KEY` 폴백을 끈다(사용자가 자기 키를 넣어야만 Gemini 호출).
   - `CCA_APP_TOKEN=<값>` — `/api/*` 요청에 같은 값의 `X-App-Token` 헤더를 요구한다.
   - `/api/keycheck` 는 설정 상태만 돌려주고 외부 명령은 실행하지 않습니다.
-- 라우트: `/api/load`·`/api/analyze`·`/api/draft`·`/api/draft/revise`·`/api/presets`·`/api/rubric`·`/api/decide`.
+- 라우트: `/api/load`·`/api/analyze`·`/api/draft`·`/api/draft/revise`·`/api/draft/publish`·`/api/presets`·`/api/rubric`·`/api/sources`·`/api/decide`.
+- 새 클론 첫 화면: `outputs/ready/`·`state/` 는 git 제외라, 처음 띄우면 채택 글감·초안이 0건이다.
+  그래서 저장소에 커밋된 `mini_app/seed_demo.json` 을 **빈 자리에만** 채운다(실제 자산이 있으면 그대로 둔다).
+  항목·이력·초안은 `data/`·`outputs/ready/` 의 기존 자료를 옮겼고, 초안 2건과 `EV-DEMO-4001` 은 화면 시연용 예시다.
+- `GitHub Pages에 발행`: 초안을 `docs/posts/<날짜>-<slug>.md`·`.html` 로 만들고 `index.json`·`index.html` 을 갱신한다.
+  PAT(`X-GitHub-Pat` 헤더 또는 `GITHUB_PAT` 환경변수)가 있으면 Contents API 로, 없으면 로컬 저장소 `git push` 로 올린다.
+- `설정 → 글감 출처`: `config/sources.yaml` 을 그대로 읽고 고친다(켜기/끄기, `[지금 가져오기]`).
   화면은 `글감 목록 · 글감 상세 · 초안 · 설정` 네 구역입니다. 목록에서 글감을 누르면 상세 화면이 열리고,
   상세에서 `어떤 방향으로 쓸까요?` 의 라디오로 방향을 고른 뒤 `이 방향 채택` 으로 저장합니다(초안 작성은
   다음 단계). 목록 상단에는 `＋ URL로 글감 추가` 와 `상태 필터`(전체·아직 안 봄·글쓰기 자료 준비·채택·

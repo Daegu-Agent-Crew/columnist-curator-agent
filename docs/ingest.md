@@ -40,6 +40,37 @@ endpoint, body = adapters.build_file_data_request(url, "gemini-3.1-flash-lite")
 text, model = adapters.gemini_file_data(url, api_key)
 ```
 
+## YouTube 실패 진단 — 단계별로 어디서 막혔는지 남긴다
+
+무자막·차단은 원인이 여러 가지라, `extract_youtube` 가 시도한 단계를 `meta.diagnostics` 에 남기고
+`reason` 한 줄에도 단계별로 적는다(이벤트에는 `fetch_diagnostics` 로 들어간다).
+
+| 단계(`step`) | 언제 | 실패 표시 예 |
+|---|---|---|
+| `youtube_transcript_api` | `youtube-transcript-api` 가 설치돼 있으면 **가장 먼저** | `youtube-transcript-api 미설치` |
+| `youtube_web_page` | 페이지 `captionTracks` 파싱(제목·발행일도 여기) | `자막 트랙 0개`, `페이지를 읽지 못했습니다` |
+| `gemini_file_data` | 무자막일 때 영상 직접 인식 | `GOOGLE_API_KEY 없음`, `직접 인식도 실패(시간 초과 120초·비공개·연령 제한·길이 제한 중 하나)` |
+| `ytdlp` | 오디오 추출(→ `--stt`) | `yt-dlp 미설치`, `yt-dlp 실행 실패: …` |
+
+순서는 `youtube-transcript-api`(설치 시) → HTML 자막 파싱 → Gemini `file_data` → `yt-dlp` 다.
+패키지는 선택 의존성이라 없으면 그 단계만 건너뛰고 다음 단계로 이어진다.
+
+## 글감 자동 수집 (`collect`)
+
+`config/sources.yaml` 에 켜 둔 출처에서 새 항목만 골라 `data/events_collected.jsonl` 에 적재한다.
+
+```bash
+python -m src.cli collect --limit 5 --json     # 기본: 수집 + 1차 코드 검사(무료)
+python -m src.cli collect --ai                 # 상위 N건 Gemini 판정(키 필요, 1회 상한 10건)
+python -m src.cli collect --source geeknews    # 특정 출처만
+```
+
+- 지원 형식: `rss` · `atom` · `web`(목록 페이지의 링크 제목) · `github`(저장소 이슈·PR)
+- 중복 제거: `data/*.jsonl` 의 `source_url`·제목·`source_hash` + `state/collect_seen.json`
+- 본문 수집이 막히면 글감을 버리지 않고 피드 요약으로 적재한다(`collect.summary_only = true`)
+- 적재 이벤트에는 `collect`(출처·수집 시각), `gate`(1차 검사 요약), `verdict`(`UNJUDGED`/`ADOPT`/`SILENT`) 가 붙는다
+- `.github/workflows/collect.yml` 이 매일 07:00 KST 에 돌고, 새 글이 있으면 `data/events_collected.jsonl` 을 커밋한다
+
 ## 상태값
 
 | 상태 | 뜻 |

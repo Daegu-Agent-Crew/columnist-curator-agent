@@ -402,10 +402,16 @@ def _timedtext_text(payload: str) -> str:
 
 
 def youtube_transcript(video_id: str) -> tuple[str, str, dict[str, Any]]:
-    """(자막 텍스트, 방식, 메타). 자막이 없으면 ("", "", 메타) 를 돌려준다."""
+    """(자막 텍스트, 방식, 메타). 자막이 없으면 ("", "", 메타) 를 돌려준다.
+
+    메타에는 실패 원인을 남기는 `page_status`·`page_error`·`caption_tracks` 가 들어간다
+    (PC 에서 무자막·차단을 구분해 안내하기 위한 것).
+    """
     resp = fetch(f"https://www.youtube.com/watch?v={video_id}&hl=ko", timeout=8.0)
     if not resp.ok:
-        return "", "", {"status": resp.status, "error": resp.error}
+        return "", "", {"video_id": video_id, "status": resp.status, "error": resp.error,
+                          "page_status": resp.status, "page_error": resp.error or "유튜브 페이지를 읽지 못했습니다",
+                          "caption_tracks": 0}
     html = resp.text or ""
     player = _player_response(html)
     details = (player.get("videoDetails") or {})
@@ -417,9 +423,12 @@ def youtube_transcript(video_id: str) -> tuple[str, str, dict[str, Any]]:
         "published_at": (micro.get("publishDate") or micro.get("uploadDate") or "")[:10],
         "length_seconds": details.get("lengthSeconds"),
         "manual": False,
+        "page_status": resp.status,
+        "page_error": "",
     }
     tracks = (((player.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {})
               .get("captionTracks") or [])
+    meta["caption_tracks"] = len(tracks)
     if not tracks:
         return "", "", meta
     tracks_sorted = sorted(
@@ -439,6 +448,34 @@ def youtube_transcript(video_id: str) -> tuple[str, str, dict[str, Any]]:
             method = "youtube_manual_captions" if meta["manual"] else "youtube_auto_captions"
             return text, method, meta
     return "", "", meta
+
+
+def youtube_transcript_api_text(video_id: str, languages: tuple[str, ...] = ("ko", "en")) -> tuple[str, str]:
+    """`youtube-transcript-api` 가 설치돼 있으면 그 경로로 자막을 받는다. (자막, 오류문).
+
+    설치돼 있지 않으면 오류문에 `미설치` 를 남긴다 — PC 진단에서 "왜 이 단계를 건너뛰었는지"를 보여 준다.
+    패키지 버전에 따라 API 모양이 달라(list[dict] / FetchedTranscript) 둘 다 받는다.
+    """
+    try:  # 선택 의존성 — 없으면 다음 단계(HTML 자막 파싱)로 넘어간다
+        from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
+    except Exception:
+        return "", "youtube-transcript-api 미설치"
+    try:
+        if hasattr(YouTubeTranscriptApi, "get_transcript"):  # 0.6.x 이하
+            rows = YouTubeTranscriptApi.get_transcript(video_id, languages=list(languages))
+        else:  # 1.x — 인스턴스 API
+            fetched = YouTubeTranscriptApi().fetch(video_id, languages=list(languages))
+            rows = getattr(fetched, "snippets", None) or list(fetched)
+        pieces: list[str] = []
+        for row in rows if isinstance(rows, (list, tuple)) else []:
+            if isinstance(row, dict):
+                pieces.append(str(row.get("text") or ""))
+            else:
+                pieces.append(str(getattr(row, "text", "") or ""))
+        text = re.sub(r"\s+", " ", " ".join(pieces)).strip()
+        return (text, "") if text else ("", "자막이 비어 있습니다")
+    except Exception as exc:  # TranscriptsDisabled·NoTranscriptFound·차단 등
+        return "", f"{type(exc).__name__}: {str(exc)[:120]}"
 
 
 def build_file_data_request(
@@ -547,6 +584,25 @@ def download_audio(url: str, workdir: str | None = None, timeout: float = 60.0) 
     return (str(files[0]), "") if files else ("", "yt-dlp 결과 파일 없음")
 
 
+def _diag_line(steps: list[dict[str, Any]]) -> str:
+    """단계별 진단을 한 줄로 — PC 에서 "어디서 막혔는지"를 바로 읽게 한다."""
+    label = {
+        "youtube_transcript_api": "youtube-transcript-api",
+        "youtube_web_page": "유튜브 페이지 자막",
+        "gemini_file_data": "Gemini 영상 직접 인식",
+        "ytdlp": "yt-dlp 오디오",
+    }
+    bits = []
+    for step in steps:
+        name = label.get(str(step.get("step")), str(step.get("step")))
+        if step.get("ok"):
+            bits.append(f"{name} O")
+        else:
+            detail = str(step.get("detail") or "실패").strip()
+            bits.append(f"{name} X({detail})")
+    return " · ".join(bits)
+
+
 def extract_youtube(
     url: str,
     *,
@@ -555,26 +611,51 @@ def extract_youtube(
     file_data_key: str | None = None,
     file_data_timeout: float = 120.0,
 ) -> Extracted:
-    """자막 → Gemini `file_data` 직접 인식 → yt-dlp 오디오 전사 순으로 시도한다."""
+    """자막(youtube-transcript-api → HTML 파싱) → Gemini `file_data` → yt-dlp 오디오 순으로 시도한다.
+
+    각 단계의 성패를 `meta["diagnostics"]` 에 남기고, 실패 사유(reason)에도 단계별로 적어
+    PC 에서 "자막 없음 / 패키지 미설치 / 키 미설정 / 시간 초과 / yt-dlp 차단"을 구분할 수 있게 한다.
+    """
     video_id = _video_id(url)
     if not video_id:
         return Extracted(media=MEDIA_YOUTUBE, status="FETCH_FAILED",
                          reason="YouTube 영상 id 를 찾지 못했습니다.", method="youtube", complete=False)
+
+    steps: list[dict[str, Any]] = []
+    # 1) youtube-transcript-api 가 있으면 먼저 (설치돼 있을 때만)
+    api_text, api_err = youtube_transcript_api_text(video_id)
+    steps.append({"step": "youtube_transcript_api", "ok": bool(api_text), "detail": api_err or "자막 O"})
+
+    # 2) 유튜브 페이지 자막 트랙(제목·발행일도 여기서 얻는다)
     transcript, method, meta = youtube_transcript(video_id)
+    steps.append({
+        "step": "youtube_web_page", "ok": bool(transcript),
+        "detail": ("자막 " + str(meta.get("caption_lang") or "")) if transcript
+        else (meta.get("page_error") or f"자막 트랙 {int(meta.get('caption_tracks') or 0)}개"),
+        "page_status": meta.get("page_status"),
+    })
+    if not transcript and api_text:
+        transcript, method = api_text, "youtube_transcript_api"
+        meta["caption_lang"] = meta.get("caption_lang") or "api"
     if transcript:
+        meta["diagnostics"] = steps
         return Extracted(
             media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
             body=transcript, published_at=meta.get("published_at") or "",
             site="youtube.com", canonical=f"https://www.youtube.com/watch?v={video_id}",
             complete=True, method=method, meta=meta,
         )
-    # 자막이 없으면 yt-dlp 보다 먼저 영상 자체를 Gemini 로 넘겨 본다(설치 의존 없음).
-    file_data_note = ""
-    if file_data_key or os.getenv("GOOGLE_API_KEY"):
+
+    # 3) 자막이 없으면 영상 자체를 Gemini 로 넘겨 본다(설치 의존 없음) — 키가 있을 때만.
+    key = (file_data_key or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if key:
         body, model = gemini_file_data(url, file_data_key, timeout=file_data_timeout)
+        steps.append({
+            "step": "gemini_file_data", "ok": bool(body),
+            "detail": f"모델 {model}" if body else f"직접 인식도 실패(시간 초과 {file_data_timeout:g}초·비공개·연령 제한·길이 제한 중 하나)",
+        })
         if body:
-            meta["file_data_model"] = model
-            meta["file_data_uri"] = url
+            meta.update({"file_data_model": model, "file_data_uri": url, "diagnostics": steps})
             return Extracted(
                 media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
                 body=body, published_at=meta.get("published_at") or "", site="youtube.com",
@@ -582,10 +663,17 @@ def extract_youtube(
                 method=f"youtube_file_data({model})",
                 reason="자막이 없어 Gemini 가 영상에서 직접 전사·요약했습니다.", meta=meta,
             )
-        file_data_note = "Gemini 영상 직접 인식도 실패했습니다(비공개·연령 제한·길이 제한 가능). "
+    else:
+        steps.append({"step": "gemini_file_data", "ok": False, "detail": "GOOGLE_API_KEY 없음"})
+
+    # 4) yt-dlp 오디오 추출 — 먼저 시도하고, 실패했을 때만 설치 여부를 보아 "미설치"와 "실행 실패(차단)"를 가른다.
     if with_audio:
         path, err = download_audio(url)
+        if not path and not find_ytdlp():
+            err = "yt-dlp 미설치"
+        steps.append({"step": "ytdlp", "ok": bool(path), "detail": "" if path else (err or "오디오 추출 실패")})
         if path:
+            meta["diagnostics"] = steps
             return Extracted(
                 media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
                 body="", published_at=meta.get("published_at") or "", site="youtube.com",
@@ -593,16 +681,16 @@ def extract_youtube(
                 method="youtube_audio_stt_pending", needs_stt=True, audio_url=path,
                 reason="자막이 없어 오디오를 추출했습니다. Gemini 전사(STT)로 넘깁니다.", meta=meta,
             )
-        reason = "자막이 없고 오디오 전사도 불가능합니다. " + err
     else:
-        reason = "자막이 없습니다."
-    reason = file_data_note + reason
+        steps.append({"step": "ytdlp", "ok": False, "detail": "--no-audio 로 건너뜀"})
+
+    meta["diagnostics"] = steps
+    reason = "자막을 얻지 못했습니다 — " + _diag_line(steps) + ". 본문을 붙여 넣거나 `--stt`(+GOOGLE_API_KEY)로 다시 시도하세요."
     return Extracted(
         media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
         body="", published_at=meta.get("published_at") or "", site="youtube.com",
         canonical=f"https://www.youtube.com/watch?v={video_id}", complete=False,
-        method="youtube_no_captions", reason=reason + " 본문을 붙여 넣거나 CLI 로 --stt 와 함께 다시 시도하세요.",
-        meta=meta,
+        method="youtube_no_captions", reason=reason, meta=meta,
     )
 
 

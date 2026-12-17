@@ -42,6 +42,21 @@ python -m src.cli ingest https://example.com/article        # 표준 이벤트 J
 python -m src.cli --offline run --event-id EV-ING-ab12cd34  # 캐시 이벤트로 판정(네트워크 없음)
 ```
 
+### 매일 자동으로 글감 모으기 (`collect`)
+
+`config/sources.yaml` 에 켜 둔 출처(기본 GeekNews)에서 새 글감만 골라 `data/events_collected.jsonl` 에
+적재한다. 기본은 **무료 경로**(수집 + 1차 코드 검사)이고 `미판정`으로 남기며,
+`--ai` 와 `GOOGLE_API_KEY` 가 있을 때만 상위 N건을 Gemini 로 판정한다(무료 20건/일 보호).
+
+```bash
+python -m src.cli collect                 # 켜진 출처 · 무료 경로
+python -m src.cli collect --limit 3 --json
+python -m src.cli collect --ai            # 상위 N건 Gemini 판정(키 필요)
+```
+
+`.github/workflows/collect.yml` 이 매일 07:00 KST(22:00 UTC)에 같은 명령을 돌려 새 글감을 커밋한다.
+미니앱 `설정 → 글감 출처` 에서 출처를 켜고 끄거나 `[지금 가져오기]` 로 즉시 실행할 수 있다.
+
 일반 웹·GitHub·Threads 는 HTML 메타/내장 JSON 에서, YouTube 는 자막(없으면 Gemini `file_data.file_uri`
 로 영상 직접 인식 → `yt-dlp` 오디오 → Gemini 전사)에서 본문을 모은다. 로그인 벽은 `--cookies` 로 통과를 시도하고, 막히면 크래시 없이
 `FETCH_BLOCKED` 로 끝나 "본문을 붙여 넣으라"고 안내한다. 수집 결과는 `data/ingest_cache/` 에
@@ -199,6 +214,7 @@ python -m src.cli undo    EV-1001                # 마지막 승인/거절 취�
 | `approve` / `reject` / `undo` | 승인·거절(단건/영구)·롤백 |
 | `preset list\|use\|show\|create\|edit\|chat` | 프리셋 선택·생성·수정 |
 | `ingest <URL> [--cookies F] [--stt] [--offline]` | URL 한 줄 수집 → 표준 이벤트 JSON + 캐시 |
+| `collect [--limit N] [--ai] [--source id] [--json]` | 켜 둔 출처(`config/sources.yaml`)에서 새 글감 자동 수집 → `data/events_collected.jsonl` |
 | `draft <id> [--angle N] [--genre G]` | 재료 팩으로 초안 작성 + 평가 기준표 채점 |
 | `revise <DR-n> "지시" \| --history \| --show n \| --copy n \| --list` | 초안함 대화형 수정·버전 이력(`draft_revisions`) |
 | `force <id>` | 건너뛴(SILENT) 글감에 `직접 고르기` — 방향·질문 직접 열기(undo 가능) |
