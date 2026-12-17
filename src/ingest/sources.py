@@ -554,7 +554,7 @@ def _collect_one(
     offline: bool,
     timeout: float,
 ) -> dict[str, Any]:
-    url = (item.get("url") or "").strip()
+    url = normalize_url((item.get("url") or "").strip()) or (item.get("url") or "").strip()
     reason = ""
     ing: IngestResult
     if url:

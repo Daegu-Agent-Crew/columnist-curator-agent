@@ -126,6 +126,13 @@ def test_existing_material_is_recognized_as_duplicate(project: Path):
 
 
 # --------------------------------------------------------------------------- 수집
+def _collected(project: Path) -> list[dict]:
+    path = project / "data" / "events_collected.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
 def _feed_fetcher(text: str):
     def _fetch(source, *, offline=False, root=None, timeout=None):
         return S.parse_feed(text, base_url=source["url"]), ""
@@ -133,14 +140,14 @@ def _feed_fetcher(text: str):
 
 
 def test_collect_writes_unjudged_events_and_dedupes(project: Path):
+    before = len(_collected(project))
     report = S.collect(project, offline=True, fetch_items=_feed_fetcher(RSS))
     assert report["ok"] is True
     assert report["summary"]["fetched"] == 2
     assert report["summary"]["new"] == 2
     assert report["summary"]["duplicates"] == 0
 
-    rows = [json.loads(line) for line in
-            (project / "data" / "events_collected.jsonl").read_text(encoding="utf-8").splitlines()]
+    rows = _collected(project)[before:]
     assert len(rows) == 2
     first = rows[0]
     assert first["event_id"].startswith("EV-COL-")
@@ -158,7 +165,7 @@ def test_collect_writes_unjudged_events_and_dedupes(project: Path):
     again = S.collect(project, offline=True, fetch_items=_feed_fetcher(RSS))
     assert again["summary"]["new"] == 0
     assert again["summary"]["duplicates"] == 2
-    assert len((project / "data" / "events_collected.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    assert len(_collected(project)) == before + 2
 
 
 def test_collect_limit_and_source_filter(project: Path):
@@ -183,11 +190,11 @@ def test_collect_marks_ai_verdict_only_with_judge(project: Path):
     def judge(event, api_key=None):
         return "ADOPT", "실명·수치가 있어 칼럼 재료로 쓸 만합니다", "gemini-flash-lite-latest"
 
+    before = len(_collected(project))
     report = S.collect(project, offline=True, ai=True, api_key="test-key",
                        fetch_items=_feed_fetcher(RSS), judge=judge)
     assert report["ai_judged"] == 2
-    rows = [json.loads(line) for line in
-            (project / "data" / "events_collected.jsonl").read_text(encoding="utf-8").splitlines()]
+    rows = _collected(project)[before:]
     assert rows[0]["verdict"] == "ADOPT"
     assert rows[0]["model_used"] == "gemini-flash-lite-latest"
     assert rows[0]["ai_judged"] is True
@@ -195,18 +202,26 @@ def test_collect_marks_ai_verdict_only_with_judge(project: Path):
 
 def test_collect_without_key_skips_ai_and_stays_free(project: Path, monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    before = len(_collected(project))
     report = S.collect(project, offline=True, ai=True, fetch_items=_feed_fetcher(RSS))
     assert report["ai_judged"] == 0
     assert "GOOGLE_API_KEY" in report["sources"][0]["skipped"]
-    rows = [json.loads(line) for line in
-            (project / "data" / "events_collected.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert rows[0]["verdict"] == "UNJUDGED"
+    assert _collected(project)[before]["verdict"] == "UNJUDGED"
 
 
 def test_collect_offline_without_cache_reports_reason(project: Path):
     report = S.collect(project, offline=True)  # 실제 fetch_feed — 저장된 피드가 없다
     assert report["summary"]["errors"] == 1
     assert "오프라인" in report["errors"][0]["error"]
+
+
+def test_collect_strips_tracking_params_from_source_url(project: Path):
+    feed = RSS.replace("https://news.hada.io/topic?id=1", "https://news.hada.io/topic?id=1&amp;utm_source=geeknews&amp;utm_medium=rss")
+    before = len(_collected(project))
+    S.collect(project, offline=True, fetch_items=_feed_fetcher(feed))
+    rows = _collected(project)[before:]
+    assert "utm_source" not in rows[0]["source_url"]
+    assert rows[0]["source_url"] == "https://news.hada.io/topic?id=1"
 
 
 def test_collect_saves_last_run_and_seen(project: Path):
