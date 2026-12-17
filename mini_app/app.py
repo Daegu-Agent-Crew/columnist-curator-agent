@@ -22,7 +22,6 @@ import os
 import re
 import socket
 import sqlite3
-import subprocess
 import time
 import unicodedata
 from contextlib import contextmanager
@@ -1215,34 +1214,14 @@ def api_load():
 
 @app.get("/api/keycheck")
 def api_keycheck():
-    """샌드박스에서 키에 어떻게 닿는지 진단용 (값은 절대 반환하지 않음)."""
+    """키 설정 상태 진단 (값은 절대 반환하지 않고, 외부 명령도 실행하지 않음)."""
     env_allowed = env_key_allowed()
     env_present = env_allowed and bool((os.environ.get("GOOGLE_API_KEY") or "").strip())
-    vault_probe = {"ran": False}
-    try:
-        proc = subprocess.run(["vault", "secrets"], capture_output=True, text=True, timeout=3)
-        vault_probe = {
-            "ran": True,
-            "returncode": proc.returncode,
-            "stdout_ok": proc.returncode == 0,
-        }
-    except Exception as exc:  # 차단/미설치/타임아웃
-        vault_probe = {"ran": False, "error": type(exc).__name__}
-    try:
-        proc2 = subprocess.run(
-            ["vault", "exec", "--secret", "GOOGLE_API_KEY", "--", "printenv", "GOOGLE_API_KEY"],
-            capture_output=True, text=True, timeout=3,
-        )
-        vault_exec = {"ran": True, "returncode": proc2.returncode}
-    except Exception as exc:
-        vault_exec = {"ran": False, "error": type(exc).__name__}
     return jsonify(
         ok=True,
         env_present=env_present,
         env_key_allowed=env_allowed,
         app_token_required=bool(_app_token_required()),
-        vault_secrets_probe=vault_probe,
-        vault_exec_probe=vault_exec,
         request_key_header=bool(request.headers.get("X-Gemini-Key")),
         model=GEMINI_MODEL,
     )
@@ -3306,6 +3285,9 @@ def normalize_facts(raw, default_url: str) -> list[dict]:
     return out
 
 
+ANALYZE_DECISIONS = ("ADOPT", "UPDATE", "SILENT", "SILENT_DUPLICATE", "SILENT_CONSTITUTION", "SILENT_REJECTED")
+
+
 def normalize_claims(raw, facts: list[dict]) -> list[dict]:
     out = []
     if isinstance(raw, list):
@@ -3319,8 +3301,7 @@ def normalize_claims(raw, facts: list[dict]) -> list[dict]:
                     ev = []
                 ev = [int(x) for x in ev if isinstance(x, (int, float)) or (isinstance(x, str) and x.isdigit())]
                 out.append({"text": str(c.get("text") or ""), "status": status, "evidence": ev})
-    if not out and facts:
-        out.append({"text": facts[0].get("event_name") or "핵심 사실", "status": "verified", "evidence": [0]})
+    # 모델이 주장을 주지 않았다고 verified 주장을 지어내지 않는다(검증 단계에서 verified 부족으로 침묵).
     return out
 
 
@@ -3570,8 +3551,17 @@ def api_analyze():
             return jsonify(ok=False, code="gemini_parse",
                            error="Gemini 응답을 JSON으로 해석하지 못했습니다. 다시 시도해 주세요."), 502
 
-        decision = str(out.get("decision") or "ADOPT").upper()
+        if not isinstance(out, dict):
+            out = {}
+        # 판정이 없거나 모르는 값이면 채택하지 않고 침묵한다(fail-closed).
+        raw_decision = str(out.get("decision") or "").strip().upper()
         reason = str(out.get("reason") or "")
+        if raw_decision in ANALYZE_DECISIONS:
+            decision = raw_decision
+        else:
+            decision = "SILENT_CONSTITUTION"
+            reason = (f"모델 응답의 판정값이 없거나 알 수 없음({raw_decision or '없음'}) — 침묵"
+                      + (f" · {reason}" if reason else ""))
         base_item = {
             "seq": 0,
             "event_id": "",

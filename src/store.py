@@ -193,6 +193,6 @@ def reset(state_dir: Path) -> None:
     state_dir = Path(state_dir)
     if state_dir.exists():
         for child in state_dir.iterdir():
-            if child.is_file():
+            if child.is_file() and child.name != ".gitkeep":
                 child.unlink()
     state_dir.mkdir(parents=True, exist_ok=True)

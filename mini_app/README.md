@@ -13,6 +13,10 @@ python mini_app/app.py            # http://127.0.0.1:5055 (Flask)
   데이터 디렉터리가 들어옵니다.
 - Gemini 키: 요청 본문 `gemini_key` 또는 `X-Gemini-Key` 헤더(브라우저 저장), 없으면 `GOOGLE_API_KEY`.
   서버 디스크나 응답에 키를 저장·노출하지 않습니다.
+- 공개 배포 시 권장 환경변수:
+  - `CCA_ALLOW_ENV_KEY=0` — 서버 `GOOGLE_API_KEY` 폴백을 끈다(사용자가 자기 키를 넣어야만 Gemini 호출).
+  - `CCA_APP_TOKEN=<값>` — `/api/*` 요청에 같은 값의 `X-App-Token` 헤더를 요구한다.
+  - `/api/keycheck` 는 설정 상태만 돌려주고 외부 명령은 실행하지 않습니다.
 - 라우트: `/api/load`·`/api/analyze`·`/api/draft`·`/api/draft/revise`·`/api/presets`·`/api/rubric`·`/api/decide`.
   화면은 `선별함 · 초안함 · 새 글감(URL 한 줄) · 루브릭 셋팅` 네 구역입니다.
 

@@ -262,3 +262,69 @@ def test_mini_analyze_rejects_fake_verified_claim(client, mini, monkeypatch):
     assert "원문 대조 실패" in body["message"]
     problems = body["item"].get("validation_problems") or []
     assert any("99%" in p for p in problems), problems
+
+
+# --------------------------------------------------------------- fail-closed 판정 · 진단 라우트
+_GOOD_BODY = {
+    "title": "테스트 연구소, 로봇 투입 후 처리 시간 30% 줄여",
+    "body": "테스트 연구소가 2026년 1월부터 3월까지 공장 라인에 로봇 12대를 투입해 처리 시간이 30% 줄었다고 밝혔다.",
+}
+_GOOD_PACK = {
+    "reason": "근거 확인됨",
+    "facts": [
+        {"person": "테스트 연구소", "event_name": "로봇 12대 공장 투입", "period": "2026-01~03",
+         "figure": "처리 시간 30% 단축"},
+    ],
+    "angles": [
+        {"id": 1, "key": "measurement_gap", "title": "측정", "gist": "30% 수치로 연다"},
+        {"id": 2, "key": "field_case", "title": "현장", "gist": "테스트 연구소 사례"},
+        {"id": 3, "key": "decision_rule", "title": "기준", "gist": "판단 기준"},
+    ],
+    "counterargument": {"text": "표본이 작다는 반론이 있다", "coverage": "missing"},
+    "questions": ["질문 1", "질문 2", "질문 3"],
+    "ledger_refs": [],
+}
+
+
+def _analyze_with(client, mini, monkeypatch, fake_out):
+    monkeypatch.setattr(
+        mini, "gemini_generate",
+        lambda _key, _prompt, **_kw: (json.dumps(fake_out, ensure_ascii=False), "fake:model"),
+    )
+    res = client.post("/api/analyze", json=_GOOD_BODY, headers={"X-Gemini-Key": "k"})
+    assert res.status_code == 200
+    return res.get_json()
+
+
+@pytest.mark.parametrize("decision", [None, "", "MAYBE"])
+def test_analyze_missing_or_unknown_decision_is_silent(client, mini, monkeypatch, decision):
+    fake_out = dict(_GOOD_PACK, claims=[
+        {"text": "로봇 12대를 투입한 뒤 처리 시간이 30% 줄었다", "status": "verified", "evidence": [0]},
+    ])
+    if decision is not None:
+        fake_out["decision"] = decision
+    body = _analyze_with(client, mini, monkeypatch, fake_out)
+    assert body["verdict"] == "SILENT"
+    assert "판정값" in body["message"]
+
+
+def test_analyze_does_not_invent_verified_claim(client, mini, monkeypatch):
+    body = _analyze_with(client, mini, monkeypatch, dict(_GOOD_PACK, decision="ADOPT", claims=[]))
+    assert body["verdict"] == "SILENT"
+    assert not any(c.get("status") == "verified" for c in body["item"].get("claims") or [])
+
+
+def test_keycheck_runs_no_external_commands(client, mini, monkeypatch):
+    import subprocess
+
+    def _boom(*_a, **_kw):
+        raise AssertionError("keycheck must not run external commands")
+
+    monkeypatch.setattr(subprocess, "run", _boom)
+    monkeypatch.setenv("GOOGLE_API_KEY", "env-secret")
+    res = client.get("/api/keycheck")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["env_present"] is True
+    assert "env-secret" not in json.dumps(data)
+    assert not any(k.startswith("vault") for k in data)
