@@ -725,6 +725,19 @@
     if (SILENT_KO[s]) return SILENT_KO[s].ko;
     return s || '판정';
   }
+  var PLAIN_WORDS = [
+    [/기발행 칼럼/g, '이미 쓴 글'],
+    [/기발행/g, '이미 쓴 글'],
+    [/재유입/g, '다시 들어옴'],
+    [/유입/g, '들어옴'],
+    [/침묵/g, '건너뜀'],
+    [/각도/g, '방향']
+  ];
+  function plain(v) {
+    var s = String(v == null ? '' : v);
+    for (var i = 0; i < PLAIN_WORDS.length; i++) s = s.replace(PLAIN_WORDS[i][0], PLAIN_WORDS[i][1]);
+    return s;
+  }
   function statusOf(it) {
     if (it.decision === 'INVALIDATED') return { key: 'invalidated', ko: '원문 바뀜 · 다시 확인', tone: 'tone-warn' };
     if (it.decision === 'APPROVED') return { key: 'approved', ko: '채택', tone: 'tone-good' };
@@ -872,7 +885,7 @@
     var diff = (it.diff || []).map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('');
     return '<div class="warn">' +
       '<div class="wlab">원문이 바뀌었습니다</div>' +
-      '<p class="wtext">' + esc(why) + '</p>' +
+      '<p class="wtext">' + esc(plain(why)) + '</p>' +
       (diff ? '<ul>' + diff + '</ul>' : '') +
       '</div>';
   }
@@ -907,7 +920,7 @@
     var eid = it.event_id;
     if (isSilent(it)) {
       return '<div class="ctazone"><p class="whisper">AI가 이 글감을 건너뛰었습니다.' +
-        (it.reason ? ' <span style="color:var(--ink)">' + esc(it.reason) + '</span>' : '') +
+        (it.reason ? ' <span style="color:var(--ink)">' + esc(plain(it.reason)) + '</span>' : '') +
         '<br>그래도 쓸 만하다면 오른쪽 <b>···</b> 메뉴에서 <b>직접 고르기</b>로 방향과 질문을 엽니다.</p></div>';
     }
     var drafts = draftsOf(eid);
@@ -1456,7 +1469,7 @@
     else if (r.silentJump) jump = '<div style="margin-top:10px"><button class="btn" type="button" data-jumpsilent="1">건너뛴 글감 보기 →</button></div>';
     box.innerHTML = '<div class="result ' + esc(r.kind || 'silent') + '">' +
       '<div class="rhead">' + esc(r.head) + '</div>' +
-      '<div>' + esc(r.text) + '</div>' +
+      '<div>' + esc(plain(r.text)) + '</div>' +
       (r.meta ? '<div class="rmodel">' + esc(r.meta) + '</div>' : '') +
       jump + '</div>';
   }
