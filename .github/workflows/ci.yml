@@ -1,24 +1,36 @@
 name: CI
 
+# 키 없이 도는 기본 CI. Gemini 를 실제로 부르지 않으므로 무료 티어 한도를 쓰지 않는다.
+# 실제 Gemini 호출은 gemini-live.yml 을 Actions 탭에서 수동 실행한다.
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # 키가 실수로 주입돼도 테스트·재현이 네트워크로 나가지 않도록 비워 둔다.
+      GOOGLE_API_KEY: ""
+      GEMINI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev,miniapp]"
-      - name: Run tests
+      - name: Run tests (no API key)
         run: pytest -q
       - name: Offline replay (S1-S5)
         run: python -m src.cli replay --scenario all --offline

@@ -1,0 +1,67 @@
+name: Gemini live run (manual)
+
+# 실제 Gemini 를 부르는 실행. 무료 티어(하루 약 20회)를 아끼려고 push/PR 에서는 돌지 않고
+# Actions 탭의 "Run workflow" 로만 실행한다. 시나리오 1개도 도구 호출 때문에 여러 번 부를 수 있다.
+# 필요한 것: 저장소 Settings > Secrets and variables > Actions 의 GEMINI_API_KEY
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "재생할 시나리오 (all 은 호출이 많아 하루 한도를 넘기기 쉽다)"
+        type: choice
+        options: [s1, s2, s3, s4, s5, all]
+        default: s1
+      model:
+        description: "provider:model (비우면 기본 체인)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CCA_RETRY_ATTEMPTS: "2"
+    steps:
+      - name: Check secret
+        run: |
+          if [ -z "$GOOGLE_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY 시크릿이 없습니다. Settings > Secrets and variables > Actions 에 추가하세요."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,miniapp]"
+      - name: Live replay
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ -n "$MODEL" ]; then
+            python -m src.cli --model "$MODEL" replay --scenario "$SCENARIO"
+          else
+            python -m src.cli replay --scenario "$SCENARIO"
+          fi
+      - name: Upload run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-live-runs
+          path: runs/*.jsonl
+          if-no-files-found: ignore

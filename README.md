@@ -257,8 +257,14 @@ runs/   실행 기록 JSONL (제출 시 채움)
 ## 테스트
 
 ```bash
-pytest -q      # 111개: 게이트·린터 10, 시나리오 S1~S5·개인화 12, 프리셋 11,
-               #        원장 유사도 16, 수집 어댑터 26, 루브릭·초안 28, 모델 체인 8
+pip install -e ".[dev,miniapp]"   # 미니앱 테스트에 flask·requests 가 필요하다
+pytest -q                          # 192개, API 키 없이 돈다
 ```
+
+- **기본 CI**(`.github/workflows/ci.yml`): push·PR 마다 키 없이 `pytest -q` 와 오프라인 S1~S5 재현만 돈다.
+  Gemini 를 부르지 않으므로 무료 티어 한도를 쓰지 않는다.
+- **실제 Gemini 실행**(`.github/workflows/gemini-live.yml`): Actions 탭의 *Run workflow* 로만 수동 실행한다.
+  저장소 Secrets 에 `GEMINI_API_KEY` 가 있어야 하고, 기본은 시나리오 `s1` 하나다. `all` 은 도구 호출 때문에
+  하루 한도(무료 약 20회)를 넘기기 쉽다. 실행 기록은 `gemini-live-runs` 아티팩트로 남는다.
 
 MIT License.
