@@ -1,7 +1,7 @@
 # 전속 칼럼니스트 데스크 (단독 실행 미니앱 소스)
 
-Pickle 미니앱 `전속 칼럼니스트 데스크` 로 배포되는 페이지와 백엔드의 사본입니다.
-에이전트 저장소와 같은 규칙(문장 유사도·루브릭·모델 체인)을 쓰므로, 저장소를 고치면 여기도 함께 고칩니다.
+Pickle 미니앱 `전속 칼럼니스트 데스크`(id `9ef0b9ac-b52a-45ab-9e7b-9742efd20412`)로 배포되는
+페이지와 백엔드의 **바이트 단위 사본**입니다. 이 폴더와 배포본은 항상 같은 내용이어야 합니다.
 
 ```bash
 python mini_app/app.py            # http://127.0.0.1:5055 (Flask)
@@ -13,5 +13,33 @@ python mini_app/app.py            # http://127.0.0.1:5055 (Flask)
   데이터 디렉터리가 들어옵니다.
 - Gemini 키: 요청 본문 `gemini_key` 또는 `X-Gemini-Key` 헤더(브라우저 저장), 없으면 `GOOGLE_API_KEY`.
   서버 디스크나 응답에 키를 저장·노출하지 않습니다.
-- `/api/load`·`/api/analyze`·`/api/draft`·`/api/presets`·`/api/rubric`·`/api/decide`.
-  화면은 `선별함 · 초안함 · 새 글감(URL 한 줄) · 프리셋(평가 루브릭 셋팅)` 네 구역입니다.
+- 라우트: `/api/load`·`/api/analyze`·`/api/draft`·`/api/draft/revise`·`/api/presets`·`/api/rubric`·`/api/decide`.
+  화면은 `선별함 · 초안함 · 새 글감(URL 한 줄) · 루브릭 셋팅` 네 구역입니다.
+
+## 두 이슈의 구현 지점
+
+- **루브릭 두 트랙** — `rubric_state` 의 `select`(선별) / `write`(작성·채점) 목록, `memo`(전체 추가 지침),
+  항목별 `overrides`. `/api/rubric` 의 `toggle_use`(트랙별 토글)·`memo`·`override`·`save` 로 저장하고,
+  `api/analyze` 는 `select`, `api/draft`·`api/draft/revise` 와 채점은 `write` 블록만 씁니다.
+  구버전 상태(`checked` 하나)는 읽을 때 `select = write` 로 이관됩니다.
+- **초안함 대화형 수정** — SQLite `draft_revisions`(`seq`·`rev_id`·`draft_id`·`kind`(`draft`/`instruction`/
+  `response`)·`content`·`comment`·`model_used`·`score_json`·`created_at`)와 `POST /api/draft/revise`.
+  기존 초안은 `migrate_draft_revisions` 가 `kind=draft` 1번 버전으로 옮깁니다.
+- **무자막 YouTube** — `_fetch_youtube` 가 자막 추출에 실패하면 Gemini 키가 있을 때
+  `file_data.file_uri` 를 **8.5초 타임아웃으로 1회** 시도(`gemini_video_transcript`)하고,
+  비공개·연령 제한·시간 초과로 실패할 때만 본문 붙여넣기 / 채팅 전달 안내로 폴백합니다.
+
+## 배포 절차 (배포본과 사본이 갈라지지 않게)
+
+1. 이 폴더나 `/workspace/mini-apps/columnist-curator/` **한쪽만** 고친 뒤 바로 다른 쪽으로 복사한다.
+   ```bash
+   cp /workspace/mini-apps/columnist-curator/app.py mini_app/app.py
+   cp /workspace/mini-apps/columnist-curator/index.html mini_app/index.html
+   cmp /workspace/mini-apps/columnist-curator/app.py mini_app/app.py   # byte-identical 확인
+   ```
+2. 문법 확인: `python -c "import ast;ast.parse(open('mini_app/app.py').read())"`,
+   페이지 스크립트는 `esprima` 로 확인한다.
+3. Pickle 미니앱 갱신: `mini-app update 9ef0b9ac-b52a-45ab-9e7b-9742efd20412 --file <index.html> --seen <marker>`
+   (같은 폴더의 `app.py` 가 함께 올라간다). 갱신 뒤 `mini-app call <id> GET api/load` 로 응답을 확인한다.
+4. 두 파일이 같은지 다시 확인(`cmp`)하고, 같으면 커밋한다. 테스트 데이터를 넣었다면
+   `.mini-apps/<id>/state.db` 를 백업본으로 되돌린다.

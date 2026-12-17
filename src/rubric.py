@@ -268,22 +268,82 @@ def load_config(root: Path | str | None = None, data: dict[str, Any] | None = No
 
 
 # --------------------------------------------------------------------------- state
+TRACKS = ("select", "write")
+TRACK_LABELS = {"select": "선별", "write": "작성"}
+DEFAULT_TRACK = "write"
+
+
+def _norm_track(track: str | None) -> str | None:
+    """'select'/'write'/'both'/None → 트랙 키. both·None 은 '두 트랙 합집합'."""
+    if track in (None, "", "both", "all"):
+        return None
+    if track not in TRACKS:
+        raise RubricError(f"알 수 없는 트랙 '{track}'. 가능: select, write, both")
+    return str(track)
+
+
+def norm_track(track: str | None) -> str | None:
+    """공개용 트랙 정규화기 — `_norm_track` 과 같다."""
+    return _norm_track(track)
+
+
 @dataclass
 class RubricState:
-    """사용자가 고른 장르 + 체크박스 + 항목별 프롬프트 관리 상태."""
+    """장르 + 두 트랙 체크 목록(선별·작성) + 전체 추가 지침 + 항목별 프롬프트.
+
+    `select` 는 Curator 선별 게이트와 Phase 2 선별 프롬프트, `write` 는 Writer 초안과 채점·`revise`
+    에만 걸린다. 한 항목이 양쪽에 동시에 켜져 있을 수 있다. `checked` 는 두 트랙의 합집합이다
+    (구 단일 목록과 같은 자리 — 읽기 호환용).
+    """
 
     genre: str = DEFAULT_GENRE
-    checked: list[str] = field(default_factory=list)
+    select: list[str] = field(default_factory=list)
+    write: list[str] = field(default_factory=list)
     fun_checked: list[str] = field(default_factory=list)
+    memo: str = ""
     prompt_overrides: dict[str, str] = field(default_factory=dict)
+    track_overrides: dict[str, dict[str, str]] = field(default_factory=dict)
     bonus_weight: float = 0.0  # 0 이면 재미 트랙은 표준 점수와 완전 분리
+
+    @property
+    def checked(self) -> list[str]:
+        """두 트랙 합집합(예전 단일 목록 자리). 값을 넣으면 두 트랙 모두 같은 목록이 된다."""
+        return list(dict.fromkeys(list(self.select) + list(self.write)))
+
+    @checked.setter
+    def checked(self, value: Iterable[str]) -> None:
+        items = [str(s) for s in value]
+        self.select = list(items)
+        self.write = list(items)
+
+    def items(self, track: str | None) -> list[str]:
+        key = _norm_track(track)
+        if key == "select":
+            return list(self.select)
+        if key == "write":
+            return list(self.write)
+        return self.checked
+
+    def override_for(self, item_id: str, track: str | None = None) -> str:
+        """항목 프롬프트 — 트랙 전용 값이 있으면 그것, 없으면 공통 값."""
+        key = _norm_track(track)
+        if key:
+            specific = (self.track_overrides.get(key) or {}).get(item_id)
+            if specific:
+                return specific
+        return str(self.prompt_overrides.get(item_id) or "")
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "genre": self.genre,
-            "checked_subcriteria": list(self.checked),
+            "select_subcriteria": list(self.select),
+            "write_subcriteria": list(self.write),
+            # 구버전(/미니앱 이관 전) 호환 — select/write 가 없는 쪽은 이 목록을 쓴다
+            "checked_subcriteria": self.checked,
             "checked_fun_criteria": list(self.fun_checked),
+            "memo": self.memo,
             "prompt_overrides": dict(self.prompt_overrides),
+            "track_prompt_overrides": {k: dict(v) for k, v in self.track_overrides.items() if v},
             "bonus_weight": self.bonus_weight,
         }
 
@@ -291,50 +351,84 @@ class RubricState:
     def from_dict(cls, data: dict[str, Any] | None, cfg: RubricConfig | None = None) -> "RubricState":
         data = data or {}
         genre = str(data.get("genre") or DEFAULT_GENRE)
-        checked = [str(s) for s in data.get("checked_subcriteria") or []]
-        if cfg is not None and not checked:
-            checked = list(cfg.genre(genre).default_checked)
+        legacy = [str(s) for s in data.get("checked_subcriteria") or []]
+        select_raw = data.get("select_subcriteria")
+        write_raw = data.get("write_subcriteria")
+        if select_raw is None and write_raw is None:
+            # 단일 목록 상태 → select = write = 기존 목록
+            select = list(legacy)
+            write = list(legacy)
+        else:
+            select = [str(s) for s in (select_raw or [])]
+            write = [str(s) for s in (write_raw or [])]
+        if cfg is not None:
+            defaults = list(cfg.genre(genre).default_checked)
+            if not select:
+                select = list(defaults)
+            if not write:
+                write = list(defaults)
+        overrides_raw = data.get("prompt_overrides") or {}
+        track_raw = data.get("track_prompt_overrides") or {}
         return cls(
             genre=genre,
-            checked=checked,
+            select=select,
+            write=write,
             fun_checked=[str(s) for s in data.get("checked_fun_criteria") or []],
-            prompt_overrides={str(k): str(v) for k, v in (data.get("prompt_overrides") or {}).items()},
+            memo=str(data.get("memo") or ""),
+            prompt_overrides={str(k): str(v) for k, v in overrides_raw.items() if isinstance(v, str)},
+            track_overrides={
+                str(track): {str(k): str(v) for k, v in (value or {}).items() if isinstance(v, str)}
+                for track, value in track_raw.items() if isinstance(value, dict)
+            },
             bonus_weight=float(data.get("bonus_weight") or 0.0),
         )
 
 
 def state_for_genre(cfg: RubricConfig, genre: str, keep_fun: Iterable[str] | None = None) -> RubricState:
-    """장르 태그를 고르면 대분류 가중치와 기본 체크 소항목이 자동 매핑된다."""
+    """장르 태그를 고르면 대분류 가중치와 기본 체크 소항목이 두 트랙에 함께 매핑된다."""
     preset = cfg.genre(genre)
     return RubricState(
         genre=preset.key,
-        checked=list(preset.default_checked),
+        select=list(preset.default_checked),
+        write=list(preset.default_checked),
         fun_checked=list(keep_fun or []),
     )
 
 
-def toggle(state: RubricState, cfg: RubricConfig, sub_id: str) -> RubricState:
-    """소항목 체크 토글 — 같은 대분류 안에서 가중치가 자동 재정규화된다."""
+def _copy_state(state: RubricState, **changes: Any) -> RubricState:
+    data = state.to_dict()
+    return RubricState.from_dict({**data, **changes})
+
+
+def toggle(state: RubricState, cfg: RubricConfig, sub_id: str, track: str | None = "both") -> RubricState:
+    """소항목 체크 토글 — 트랙별로 따로 켜고 끈다(기본: 두 트랙 함께).
+
+    같은 대분류 안에서 활성 항목 가중치가 합 1.0 이 되도록 재정규화되고,
+    한 트랙 안의 대분류 마지막 항목은 끌 수 없다.
+    """
     known = {s.id for s in cfg.subcriteria}
     if sub_id not in known:
         raise RubricError(f"알 수 없는 소항목: {sub_id}")
-    checked = list(state.checked)
-    if sub_id in checked:
-        checked.remove(sub_id)
-        cat = cfg.category_of(sub_id)
-        if not any(s.id in checked for s in cat.subcriteria):
-            raise RubricError(
-                f"{cat.name} 의 소항목을 모두 끌 수는 없습니다. 최소 1개는 켜 두세요."
-            )
-    else:
-        checked.append(sub_id)
-    return RubricState(
-        genre=state.genre,
-        checked=checked,
-        fun_checked=list(state.fun_checked),
-        prompt_overrides=dict(state.prompt_overrides),
-        bonus_weight=state.bonus_weight,
-    )
+    key = _norm_track(track)
+    targets = list(TRACKS) if key is None else [key]
+    select, write = list(state.select), list(state.write)
+    cat = cfg.category_of(sub_id)
+    for name in targets:
+        current = select if name == "select" else write
+        if sub_id in current:
+            rest = [s for s in current if s != sub_id]
+            if not any(s.id in rest for s in cat.subcriteria):
+                raise RubricError(
+                    f"{TRACK_LABELS[name]} 트랙에서 {cat.name} 의 소항목을 모두 끌 수는 없습니다. 최소 1개는 켜 두세요."
+                )
+            current.remove(sub_id)
+        else:
+            current.append(sub_id)
+        if name == "select":
+            select = current
+        else:
+            write = current
+    return _copy_state(state, select_subcriteria=select, write_subcriteria=write)
 
 
 def toggle_fun(state: RubricState, cfg: RubricConfig, fun_id: str) -> RubricState:
@@ -343,35 +437,46 @@ def toggle_fun(state: RubricState, cfg: RubricConfig, fun_id: str) -> RubricStat
         raise RubricError(f"알 수 없는 재미 항목: {fun_id}")
     fun = list(state.fun_checked)
     fun.remove(fun_id) if fun_id in fun else fun.append(fun_id)
-    return RubricState(
-        genre=state.genre,
-        checked=list(state.checked),
-        fun_checked=fun,
-        prompt_overrides=dict(state.prompt_overrides),
-        bonus_weight=state.bonus_weight,
-    )
+    return _copy_state(state, checked_fun_criteria=fun)
 
 
-def with_prompt_override(state: RubricState, item_id: str, prompt: str) -> RubricState:
-    overrides = dict(state.prompt_overrides)
-    if prompt.strip():
-        overrides[item_id] = prompt.strip()
+def with_memo(state: RubricState, memo: str) -> RubricState:
+    """전체 추가 지침(항목에 묶이지 않는 지침) — 두 트랙 프롬프트 모두에 들어간다."""
+    return _copy_state(state, memo=(memo or "").strip())
+
+
+def with_prompt_override(
+    state: RubricState,
+    item_id: str,
+    prompt: str,
+    track: str | None = "both",
+) -> RubricState:
+    """항목별 프롬프트. track 을 주면 그 트랙에만 걸리고(다른 트랙에는 들어가지 않는다),
+    both/None 이면 두 트랙 공통으로 저장한다."""
+    key = _norm_track(track)
+    text = (prompt or "").strip()
+    common = dict(state.prompt_overrides)
+    per_track = {name: dict(value) for name, value in state.track_overrides.items()}
+    if key is None:
+        if text:
+            common[item_id] = text
+        else:
+            common.pop(item_id, None)
     else:
-        overrides.pop(item_id, None)
-    return RubricState(
-        genre=state.genre,
-        checked=list(state.checked),
-        fun_checked=list(state.fun_checked),
-        prompt_overrides=overrides,
-        bonus_weight=state.bonus_weight,
-    )
+        bucket = per_track.setdefault(key, {})
+        if text:
+            bucket[item_id] = text
+        else:
+            bucket.pop(item_id, None)
+    return _copy_state(state, prompt_overrides=common, track_prompt_overrides=per_track)
 
 
 # --------------------------------------------------------------------------- weights
-def effective_weights(cfg: RubricConfig, state: RubricState) -> dict[str, Any]:
-    """장르 가중치 + 체크 상태 → 대분류·소항목 유효 가중치 (합 1.0)."""
+def effective_weights(cfg: RubricConfig, state: RubricState, track: str | None = None) -> dict[str, Any]:
+    """장르 가중치 + 체크 상태 → 대분류·소항목 유효 가중치 (합 1.0). track 을 주면 그 트랙 항목만."""
     preset = cfg.genre(state.genre)
-    active = set(state.checked)
+    key = _norm_track(track)
+    active = set(state.items(key))
     categories: dict[str, Any] = {}
     active_categories: list[str] = []
 
@@ -397,6 +502,7 @@ def effective_weights(cfg: RubricConfig, state: RubricState) -> dict[str, Any]:
     return {
         "genre": preset.key,
         "genre_label": preset.label,
+        "track": key or "both",
         "categories": categories,
         "category_weights": {cid: categories[cid]["weight"] for cid in active_categories},
         "checked_subcriteria": [s.id for s in cfg.subcriteria if s.id in active],
@@ -405,9 +511,9 @@ def effective_weights(cfg: RubricConfig, state: RubricState) -> dict[str, Any]:
     }
 
 
-def selection_weights(cfg: RubricConfig, state: RubricState) -> dict[str, float]:
-    """Curator 선별에 쓰는 세 축(핵심 선명도·근거·논리 정합성)의 실제 비중."""
-    weights = effective_weights(cfg, state)
+def selection_weights(cfg: RubricConfig, state: RubricState, track: str | None = "select") -> dict[str, float]:
+    """Curator 선별에 쓰는 세 축(핵심 선명도·근거·논리 정합성)의 실제 비중(선별 트랙)."""
+    weights = effective_weights(cfg, state, track)
     out: dict[str, float] = {}
     for sub_id in ("cr_1_core_message", "ep_1_concrete_evidence", "ep_2_claim_grounding"):
         cat = cfg.category_of(sub_id)
@@ -418,8 +524,8 @@ def selection_weights(cfg: RubricConfig, state: RubricState) -> dict[str, float]
 
 
 # --------------------------------------------------------------------------- prompts
-def _anchor_block(cfg: RubricConfig, state: RubricState, sub: SubCriterion) -> str:
-    override = state.prompt_overrides.get(sub.id)
+def _anchor_block(cfg: RubricConfig, state: RubricState, sub: SubCriterion, track: str | None = None) -> str:
+    override = state.override_for(sub.id, track)
     lines = [f"- [{sub.id}] {sub.name} (비중 {sub.weight_in_category:.2f})"]
     if override:
         lines.append(f"  · 항목 프롬프트(사용자 지정): {override}")
@@ -433,12 +539,19 @@ def _anchor_block(cfg: RubricConfig, state: RubricState, sub: SubCriterion) -> s
     return "\n".join(lines)
 
 
-def active_criteria_prompt(cfg: RubricConfig, state: RubricState) -> str:
-    """체크된 항목만 골라 평가·생성 프롬프트 블록으로 조립한다."""
-    weights = effective_weights(cfg, state)
-    active = set(state.checked)
+def active_criteria_prompt(cfg: RubricConfig, state: RubricState, track: str | None = None) -> str:
+    """켜 둔 항목만 골라 평가·생성 프롬프트 블록으로 조립한다.
+
+    `track='select'` 는 선별 파이프라인, `track='write'` 는 작성·채점 파이프라인 전용이다.
+    다른 트랙의 항목과 트랙 전용 프롬프트는 섞이지 않고, 전체 추가 지침(`memo`)만 둘 다에 들어간다.
+    """
+    key = _norm_track(track)
+    weights = effective_weights(cfg, state, key)
+    active = set(state.items(key))
+    purpose = {"select": "글 선별 — 이 기준에 못 미치면 침묵(SILENT)",
+               "write": "초안 작성·자체 채점"}.get(key or "", "표준 채점")
     blocks: list[str] = [
-        f"[표준 평가 루브릭 v{cfg.version} · 통과 기준 {cfg.pass_threshold:.1f}점]",
+        f"[표준 평가 루브릭 v{cfg.version} · 통과 기준 {cfg.pass_threshold:.1f}점 · 용도: {purpose}]",
         f"- 장르: {weights['genre_label']} ({weights['genre']})",
         "- 대분류 가중치: " + ", ".join(
             f"{info['name']} {info['weight']:.2f}" for info in weights["categories"].values()
@@ -450,12 +563,12 @@ def active_criteria_prompt(cfg: RubricConfig, state: RubricState) -> str:
             continue
         blocks.append(f"\n{cat.name} (대분류 비중 {weights['categories'][cat.id]['weight']:.2f})")
         for sub in subs:
-            blocks.append(_anchor_block(cfg, state, sub))
+            blocks.append(_anchor_block(cfg, state, sub, key))
     if state.fun_checked:
         blocks.append("\n[선택형 재미/스타일 항목 — 표준 점수에 합산하지 않고 fun_scores 로 분리]")
         for fun_id in state.fun_checked:
             fun = cfg.fun(fun_id)
-            override = state.prompt_overrides.get(fun_id)
+            override = state.override_for(fun_id, key)
             blocks.append(f"- [{fun.id}] {fun.name}: {override or fun.description}")
             if fun.anchors.get("90_100"):
                 blocks.append(f"  · 90_100: {fun.anchors['90_100']}")
@@ -469,6 +582,9 @@ def active_criteria_prompt(cfg: RubricConfig, state: RubricState) -> str:
             f"- 보고서에서 경어체(-습니다)와 평서체(-한다)를 섞으면 ac_1_tone_consistency 에서 최소 {TONE_MIX_PENALTY:.0f}점 감점."
         )
     blocks.append("- 모호한 완충어('어쩌면','사실상','매우','진짜')를 반복하면 cr_3·ac_2 를 엄격히 감점.")
+    memo = (state.memo or "").strip()
+    if memo:
+        blocks.append(f"\n[전체 추가 지침 — 이 글에서 항상 지킨다]\n{memo}")
     blocks.append(f"- 출력은 JSON 하나: genre, category_scores, standard_total_score, pass_threshold, "
                   f"verdict, gap_to_pass, fun_scores, priority_fixes.")
     return "\n".join(blocks)
@@ -525,9 +641,11 @@ def score(
     fun_scores: dict[str, float] | None = None,
     has_evidence: bool = True,
     tone_mixed: bool = False,
+    track: str | None = DEFAULT_TRACK,
 ) -> dict[str, Any]:
-    """소항목 점수 → 대분류·표준 총점·판정·gap·priority_fixes."""
-    weights = effective_weights(cfg, state)
+    """소항목 점수 → 대분류·표준 총점·판정·gap·priority_fixes. 기본은 write(작성) 트랙으로 채점한다."""
+    key = _norm_track(track)
+    weights = effective_weights(cfg, state, key)
     active = set(weights["checked_subcriteria"])
     scores, applied = apply_rules(
         cfg, state, {k: v for k, v in sub_scores.items() if k in active},
@@ -586,6 +704,7 @@ def score(
     return {
         "genre": state.genre,
         "rubric_version": cfg.version,
+        "track": key or "both",
         "category_scores": category_scores,
         "standard_total_score": standard_total,
         "final_total_score": final_total,
@@ -659,8 +778,9 @@ def detect_signals(text: str) -> dict[str, Any]:
     }
 
 
-def evaluate_text(cfg: RubricConfig, state: RubricState, text: str) -> dict[str, Any]:
-    """오프라인 결정론 채점. 같은 글이면 언제나 같은 점수와 같은 priority_fixes."""
+def evaluate_text(cfg: RubricConfig, state: RubricState, text: str, track: str | None = DEFAULT_TRACK) -> dict[str, Any]:
+    """오프라인 결정론 채점(기본: write 트랙). 같은 글이면 언제나 같은 점수와 같은 priority_fixes."""
+    track_key = _norm_track(track)
     sig = detect_signals(text)
     has_evidence = bool(sig["numbers"] or (sig["years"] and sig["numbers"]))
     first = sig["paragraphs"][0] if sig["paragraphs"] else ""
@@ -729,7 +849,7 @@ def evaluate_text(cfg: RubricConfig, state: RubricState, text: str) -> dict[str,
 
     result = score(
         cfg, state, subs, fun_scores=fun,
-        has_evidence=has_evidence, tone_mixed=bool(sig["tone_mixed"]),
+        has_evidence=has_evidence, tone_mixed=bool(sig["tone_mixed"]), track=track_key,
     )
     result["signals"] = {
         "chars": sig["chars"], "paragraphs": len(sig["paragraphs"]),
@@ -763,14 +883,20 @@ def default_state(cfg: RubricConfig, preset_name: str | None = None) -> RubricSt
 
 
 def load_state(root: Path | str, cfg: RubricConfig, preset_name: str | None = None) -> RubricState:
-    """저장된 셋팅이 있으면 읽고, 없으면 프리셋에 맞는 장르 기본값을 쓴다."""
+    """저장된 셋팅이 있으면 읽고, 없으면 프리셋에 맞는 장르 기본값을 쓴다.
+
+    구버전 파일(`checked_subcriteria` 하나뿐)은 읽을 때 select=write=기존 목록으로 이관된다.
+    """
     path = state_path(root)
     if path.exists():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             state = RubricState.from_dict(data, cfg)
-            if not state.checked:
-                state.checked = list(cfg.genre(state.genre).default_checked)
+            defaults = list(cfg.genre(state.genre).default_checked)
+            if not state.select:
+                state.select = list(defaults)
+            if not state.write:
+                state.write = list(defaults)
             return state
         except (json.JSONDecodeError, RubricError):
             pass

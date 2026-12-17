@@ -181,7 +181,7 @@ def process_event(event: dict[str, Any], ctx: Context) -> EventResult:
 
     try:
         rubric_block = (
-            active_criteria_prompt(rubric_cfg, rubric_state)
+            active_criteria_prompt(rubric_cfg, rubric_state, track="select")
             if rubric_cfg and rubric_state else None
         )
         output, trace, _messages = decide_event(event, ctx.ws, ctx.provider, ctx.cfg, rubric_block)

@@ -17,8 +17,28 @@ python -m src.cli --offline run --event-id EV-ING-ab12cd34        # 캐시 이�
 | 일반 웹·블로그 | `og:title`·`og:description`·`article:published_time`·canonical + `<article>`/`<main>` 본문 정제 | 본문이 200자 미만이면 `complete:false` + og:description 보강 |
 | GitHub 저장소·이슈·PR | 공개 API(`api.github.com`) → README/본문. API 한도·차단이면 HTML 폴백 | `FETCH_BLOCKED` 또는 `github_html_fallback` |
 | Threads / SNS | HTML 내장 JSON(`"text":"…"`)·og 메타 파싱 | "더 보기" 감지 시 `complete:false` |
-| YouTube | 자막 우선(한국어 → 영어, 수동 → 자동) `timedtext` 파싱 | 무자막 → `yt-dlp` 오디오 → Gemini 전사(`--stt`) |
+| YouTube | 자막 우선(한국어 → 영어, 수동 → 자동) `timedtext` 파싱 | 무자막 → **Gemini `file_data.file_uri` 직접 인식** → `yt-dlp` 오디오 → Gemini 전사(`--stt`) |
 | 로그인 벽/차단 | `--cookies <cookies.txt>` 로 쿠키 첨부 | `FETCH_BLOCKED` — 크래시 없이 안내만 |
+
+## 무자막 YouTube — Gemini `file_data` 직접 인식
+
+자막이 없으면 `yt-dlp` 를 부르기 **전에** 영상 URL 자체를 Gemini 에 넘긴다.
+`generateContent` 의 `file_data: {"mime_type": "video/*", "file_uri": <youtube url>}` 경로라
+`yt-dlp`·`deno` 가 없는 환경에서도 동작한다(실측: 2026-12-17, `gemini-3.1-flash-lite` 우선 체인).
+
+- 모델 체인: `gemini-3.1-flash-lite` → `gemini-flash-lite-latest` → `gemini-3-flash-preview`
+  (`labels`: 429·5xx 는 다음 모델, 그 밖의 4xx(비공개·연령 제한·길이 제한)는 즉시 포기)
+- 프롬프트: 한국어 전사문(문단) + `핵심 요약`(`- ` 목록 3~5줄) + 필요한 화면 글자 `[화면]`
+- 결과는 `fetch_method = youtube_file_data(<모델>)`, `meta.file_data_model` 로 남고,
+  `OK` 이므로 `data/ingest_cache/` 에 저장된다 → `--offline` 재현이 그대로 된다.
+- 키는 `GOOGLE_API_KEY`(또는 `ingest_url(..., api_key=...)`). 키가 없거나 실패하면 기존처럼
+  오디오 전사(`--stt`) 또는 "본문을 붙여 넣으세요" 안내로 내려간다.
+
+```python
+from src.ingest import adapters
+endpoint, body = adapters.build_file_data_request(url, "gemini-3.1-flash-lite")
+text, model = adapters.gemini_file_data(url, api_key)
+```
 
 ## 상태값
 
@@ -56,7 +76,9 @@ python -m src.cli --offline run --event-id EV-ING-ab12cd34        # 캐시 이�
 ## 이 실행 환경에서 확인된 제약
 
 - **YouTube `timedtext` 가 빈 응답**을 주는 경우가 있다(플랫폼 측 서명·세션 요구).
-  이때 수집기는 자막 없음으로 판단하고 오디오 경로로 넘어간다.
+  이때 수집기는 자막 없음으로 판단하고 `file_data` 직접 인식으로 넘어간다.
+- `file_data` 직접 인식은 영상 길이의 영향을 받는다. 짧은 영상(20초 안팎)은 10초 안팎에 끝나지만
+  긴 영상은 더 걸리고, 그때는 타임아웃으로 "본문을 붙여 넣으라" 안내로 내려간다.
 - `yt-dlp` 는 최근 YouTube 추출에 **JS 런타임(deno 등)** 을 요구한다. 없으면
   `yt-dlp 실패: No supported JavaScript runtime` 으로 끝나고 `NEEDS_STT`/안내 상태가 된다.
   크래시하지 않고 "본문을 붙여 넣으라"는 상태로 내려가는 것이 이 계층의 계약이다.

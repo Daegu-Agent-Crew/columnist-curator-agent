@@ -110,8 +110,8 @@ def build_writer_prompt(
         "[질문 (답을 초안에 직접 쓰지 말고, 답할 재료로만 쓸 것)]",
         "\n".join(f"Q{i}. {q}" for i, q in enumerate(pack.questions, start=1)) or "(없음)",
         "",
-        "[이 글을 채점할 루브릭 — 체크된 항목만]",
-        active_criteria_prompt(rubric_cfg, state),
+        "[이 글을 채점할 루브릭 — write(작성) 트랙에서 켜 둔 항목만]",
+        active_criteria_prompt(rubric_cfg, state, track="write"),
         "",
         "출력: 초안 본문만. 제목 줄·머리말·설명·JSON·불릿 없이 문단으로만 써라.",
     ]
@@ -247,8 +247,8 @@ def live_draft(
 
 
 def draft_section(pack: MaterialPack, rubric_cfg: RubricConfig, state: RubricState) -> dict[str, Any]:
-    """초안과 함께 보여 줄 루브릭 요약(장르·가중치·통과 기준)."""
-    weights = effective_weights(rubric_cfg, state)
+    """초안과 함께 보여 줄 루브릭 요약(장르·가중치·통과 기준) — 작성(write) 트랙 기준."""
+    weights = effective_weights(rubric_cfg, state, "write")
     return {
         "genre": state.genre,
         "genre_label": weights["genre_label"],
@@ -260,7 +260,10 @@ def draft_section(pack: MaterialPack, rubric_cfg: RubricConfig, state: RubricSta
 
 
 def save_draft(root: Path, event_id: str, text: str, result: dict[str, Any], meta: dict[str, Any]) -> Path:
-    """outputs/drafts/<event>-<n>.md 에 초안과 채점 결과를 남긴다."""
+    """`outputs/drafts/<event>-<n>.md` 에 초안과 채점 결과를 남기고 초안함(`state/drafts.json`)에 등록한다.
+
+    등록할 때 아직 이력이 없으면 `draft_revisions` 에 `kind=draft` 1번 버전도 함께 남는다.
+    """
     out_dir = Path(root) / "outputs" / "drafts"
     out_dir.mkdir(parents=True, exist_ok=True)
     n = len(list(out_dir.glob(f"*{event_id.lower()}*"))) + 1
@@ -289,7 +292,32 @@ def save_draft(root: Path, event_id: str, text: str, result: dict[str, Any], met
         "```",
     ]
     path.write_text("\n".join(body) + "\n", encoding="utf-8")
+    _register_draft(root, path, event_id, text, result, meta)
     return path
+
+
+def _register_draft(root: Path, path: Path, event_id: str, text: str,
+                    result: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+    """초안함 + 첫 버전 이력(미니앱 `save_draft`+`migrate_draft_revisions` 와 같은 의미)."""
+    from ..drafts import KIND_DRAFT, append_revisions, register_draft, score_summary
+
+    record = register_draft(root, {
+        "event_id": event_id,
+        "title": str(meta.get("title") or event_id),
+        "angle_label": str(meta.get("angle_label") or ""),
+        "content": text.strip(),
+        "model_used": str(meta.get("model") or ""),
+        "path": str(path),
+        "score": score_summary(result),
+    })
+    append_revisions(root, str(record["draft_id"]), [{
+        "kind": KIND_DRAFT,
+        "content": text.strip(),
+        "comment": "초안 작성",
+        "model_used": str(meta.get("model") or ""),
+        "score": score_summary(result),
+    }])
+    return record
 
 
 def evaluate_draft(text: str, rubric_cfg: RubricConfig, state: RubricState) -> dict[str, Any]:

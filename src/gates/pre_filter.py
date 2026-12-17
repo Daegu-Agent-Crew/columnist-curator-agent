@@ -158,7 +158,10 @@ def run_pre_filter(
 
 
 def _rubric_detail(rubric: tuple[Any, Any] | None) -> dict[str, Any]:
-    """선별 게이트에 걸리는 루브릭 정보(장르·선별 축 비중·Cap Rule 적용 여부)."""
+    """선별 게이트에 걸리는 루브릭 정보 — `select`(선별) 트랙만 반영한다.
+
+    작성 전용 항목과 작성 전용 프롬프트는 선별 판단에 섮이지 않는다(반대도 마찬가지).
+    """
     if not rubric:
         return {}
     from ..rubric import EVIDENCE_CAP, NON_ESSAY_GENRES, effective_weights, selection_weights
@@ -166,13 +169,15 @@ def _rubric_detail(rubric: tuple[Any, Any] | None) -> dict[str, Any]:
     cfg, state = rubric
     if not cfg or not state:
         return {}
-    weights = effective_weights(cfg, state)
+    weights = effective_weights(cfg, state, "select")
     return {
         "genre": state.genre,
         "genre_label": weights["genre_label"],
-        "selection_weights": selection_weights(cfg, state),
+        "selection_weights": selection_weights(cfg, state, "select"),
         "category_weights": weights["category_weights"],
         "checked_subcriteria": weights["checked_subcriteria"],
+        "write_subcriteria": list(state.write),
+        "memo": state.memo,
         "evidence_cap": EVIDENCE_CAP if state.genre in NON_ESSAY_GENRES else 0.0,
     }
 

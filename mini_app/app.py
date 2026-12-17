@@ -744,6 +744,20 @@ def get_db() -> sqlite3.Connection:
         "model_used TEXT NOT NULL, "
         "created_at TEXT NOT NULL)"
     )
+    # 초안별 대화 기록 — kind: draft(버전) · instruction(사용자 지시) · response(AI 처리 응답)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS draft_revisions ("
+        "seq INTEGER PRIMARY KEY, "
+        "rev_id TEXT NOT NULL UNIQUE, "
+        "draft_id TEXT NOT NULL, "
+        "kind TEXT NOT NULL, "
+        "content TEXT NOT NULL DEFAULT '', "
+        "comment TEXT NOT NULL DEFAULT '', "
+        "model_used TEXT NOT NULL DEFAULT '', "
+        "score_json TEXT NOT NULL DEFAULT '', "
+        "created_at TEXT NOT NULL)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_rev_draft ON draft_revisions(draft_id, seq)")
     if _kv_get(conn, "seeded") is None:
         conn.execute("BEGIN IMMEDIATE")
         try:
@@ -753,6 +767,7 @@ def get_db() -> sqlite3.Connection:
         except Exception:
             conn.rollback()
             raise
+    migrate_draft_revisions(conn)
     return conn
 
 
@@ -855,6 +870,111 @@ def save_draft(conn: sqlite3.Connection, event_id: str, title: str, angle_label:
 
 
 # ---------------------------------------------------------------------------
+# 초안 대화 기록 (draft_revisions)
+# ---------------------------------------------------------------------------
+
+def _insert_revision(conn: sqlite3.Connection, draft_id: str, kind: str, content: str = "",
+                     comment: str = "", model_used: str = "", score: dict | None = None,
+                     created_at: str | None = None) -> dict:
+    row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM draft_revisions").fetchone()
+    seq = int(row[0] or 0) + 1
+    rev = {
+        "rev_id": f"RV-{seq}",
+        "draft_id": draft_id,
+        "kind": kind,
+        "content": content or "",
+        "comment": comment or "",
+        "model_used": model_used or "",
+        "score": score,
+        "created_at": created_at or now_iso(),
+    }
+    conn.execute(
+        "INSERT INTO draft_revisions (seq, rev_id, draft_id, kind, content, comment, model_used, score_json, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (seq, rev["rev_id"], draft_id, kind, rev["content"], rev["comment"], rev["model_used"],
+         json.dumps(score, ensure_ascii=False) if score else "", rev["created_at"]),
+    )
+    return rev
+
+
+def rubric_score_summary(res: dict) -> dict:
+    return {
+        "verdict": res.get("verdict"),
+        "total": res.get("standard_total_score"),
+        "gap": res.get("gap_to_pass"),
+        "genre": res.get("genre"),
+        "priority_fixes": (res.get("priority_fixes") or [])[:3],
+    }
+
+
+def migrate_draft_revisions(conn: sqlite3.Connection) -> None:
+    """예전 drafts 행을 v1 리비전으로 옮긴다. 이미 기록이 있는 초안은 건드리지 않는다."""
+    rows = conn.execute(
+        "SELECT d.draft_id, d.content, d.model_used, d.created_at FROM drafts d "
+        "WHERE NOT EXISTS (SELECT 1 FROM draft_revisions r WHERE r.draft_id = d.draft_id) "
+        "ORDER BY d.seq"
+    ).fetchall()
+    if not rows:
+        return
+    state = rubric_state(conn, _kv_get(conn, "persona", {}) or {})
+    for draft_id, content, model_used, created_at in rows:
+        try:
+            score = rubric_score_summary(rubric_evaluate(state, content or ""))
+        except Exception:
+            score = None
+        with conn:
+            _insert_revision(conn, draft_id, "draft", content=content or "", model_used=model_used or "",
+                             comment="초안 작성", score=score, created_at=created_at)
+
+
+def list_revisions(conn: sqlite3.Connection, draft_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT rev_id, kind, content, comment, model_used, score_json, created_at "
+        "FROM draft_revisions WHERE draft_id=? ORDER BY seq", (draft_id,)
+    ).fetchall()
+    out = []
+    for rev_id, kind, content, comment, model_used, score_json, created_at in rows:
+        try:
+            score = json.loads(score_json) if score_json else None
+        except Exception:
+            score = None
+        out.append({"rev_id": rev_id, "kind": kind, "content": content, "comment": comment,
+                    "model_used": model_used, "score": score, "created_at": created_at})
+    return out
+
+
+def drafts_with_threads(conn: sqlite3.Connection) -> list[dict]:
+    """초안 목록 + 각 초안의 버전·지시·응답 타임라인(최신 버전 본문을 대표로 올린다)."""
+    revs: dict[str, list] = {}
+    cur = conn.execute(
+        "SELECT rev_id, draft_id, kind, content, comment, model_used, score_json, created_at "
+        "FROM draft_revisions ORDER BY seq"
+    )
+    for rev_id, draft_id, kind, content, comment, model_used, score_json, created_at in cur:
+        try:
+            score = json.loads(score_json) if score_json else None
+        except Exception:
+            score = None
+        revs.setdefault(draft_id, []).append({
+            "rev_id": rev_id, "kind": kind, "content": content, "comment": comment,
+            "model_used": model_used, "score": score, "created_at": created_at,
+        })
+    out = []
+    for d in list_drafts(conn):
+        rs = revs.get(d["draft_id"]) or []
+        versions = [r for r in rs if r["kind"] == "draft"]
+        latest = versions[-1] if versions else None
+        out.append(dict(
+            d,
+            content=(latest or {}).get("content") or d["content"],
+            score=(latest or {}).get("score"),
+            version=len(versions) or 1,
+            revisions=rs,
+        ))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # 뷰 빌드 (결정적 /api/load 응답)
 # ---------------------------------------------------------------------------
 
@@ -868,8 +988,7 @@ def build_view() -> dict:
         chosen = _kv_get(conn, "chosen", {})
         ledger = _kv_get(conn, "ledger", [])
         analyzed = _kv_get(conn, "analyzed_log", [])
-        drafts = list_drafts(conn)
-        draft_scores = _kv_get(conn, "draft_scores", {}) or {}
+        drafts = drafts_with_threads(conn)
     finally:
         conn.close()
 
@@ -989,7 +1108,7 @@ def build_view() -> dict:
         "history_count": len(history),
         "recent_history": history[-12:],
         "analyzed_count": len(analyzed),
-        "drafts": [dict(d, score=draft_scores.get(d["draft_id"])) for d in drafts],
+        "drafts": drafts,
         "drafts_count": len(drafts),
         "server_key_available": bool((os.environ.get("GOOGLE_API_KEY") or "").strip()),
         "model": GEMINI_MODEL,
@@ -1252,6 +1371,7 @@ def gemini_generate(api_key: str, prompt: str, deadline_seconds: float = 8.0, ma
     """실측 우선순위 체인(GEMINI_CHAIN)으로 호출. 실패/지연 시 다음 모델로 폴백. (text, model) 반환."""
     start = time.time()
     last_err = ""
+    tried: list[str] = []
     for idx, (model, extra_cfg, per_cap) in enumerate(GEMINI_CHAIN):
         remaining = deadline_seconds - (time.time() - start)
         if remaining < 1.0:
@@ -1274,9 +1394,11 @@ def gemini_generate(api_key: str, prompt: str, deadline_seconds: float = 8.0, ma
             )
             if resp.status_code in (429, 500, 502, 503, 504):
                 last_err = f"{model}: HTTP {resp.status_code}"
+                tried.append(f"{model}=HTTP{resp.status_code}")
                 continue
             if resp.status_code >= 400:
                 last_err = f"{model}: HTTP {resp.status_code} {resp.text[:120]}"
+                tried.append(f"{model}=HTTP{resp.status_code}")
                 continue
             data = resp.json()
             cand = (data.get("candidates") or [{}])[0]
@@ -1284,15 +1406,18 @@ def gemini_generate(api_key: str, prompt: str, deadline_seconds: float = 8.0, ma
             text = "".join(str(p.get("text", "")) for p in parts).strip()
             if not text:
                 last_err = f"{model}: 빈 응답({cand.get('finishReason', '-')})"
+                tried.append(f"{model}=빈 응답")
                 continue
             return text, model
         except requests.Timeout:
             last_err = f"{model}: timeout"
+            tried.append(f"{model}=timeout")
             continue
         except Exception as exc:
             last_err = f"{model}: {type(exc).__name__}"
+            tried.append(f"{model}={type(exc).__name__}")
             continue
-    raise RuntimeError(last_err or "Gemini 호출 실패")
+    raise RuntimeError(("시도 " + " · ".join(tried))[:300] if tried else (last_err or "Gemini 호출 실패"))
 
 
 def _strip_json_fence(text: str) -> str:
@@ -1327,9 +1452,13 @@ def api_rubric_get():
 
 @app.post("/api/rubric")
 def api_rubric_post():
-    """장르 선택 · 체크박스 토글 · 항목별 프롬프트 저장. 체크 해제 시 가중치는 자동 재정규화된다."""
+    """장르 선택 · 항목별 용도(선별/작성) 토글 · 항목 프롬프트 · 전체 지침 저장.
+
+    select(선별)는 api/analyze 의 선별 기준에, write(작성)는 api/draft·api/draft/revise 의
+    작성 지시와 채점에만 들어간다. 항목을 끄면 같은 대분류 안에서 가중치가 자동 재정규화된다.
+    """
     data = request.get_json(silent=True) or {}
-    action = str(data.get("action") or "toggle").strip()
+    action = str(data.get("action") or "toggle_use").strip()
     conn = get_db()
     try:
         persona = _kv_get(conn, "persona", {})
@@ -1340,42 +1469,37 @@ def api_rubric_post():
             genre = str(data.get("genre") or "").strip()
             if genre not in (RUBRIC.get("genre_presets") or {}):
                 return jsonify(ok=False, code="bad_genre", error=f"장르는 {', '.join(GENRE_ORDER)} 중 하나입니다."), 400
-            preset = RUBRIC["genre_presets"][genre] or {}
             state["genre"] = genre
-            state["checked"] = list(preset.get("default_checked_subcriteria") or [])
             changed = f"장르 {GENRE_LABELS.get(genre, genre)}"
 
-        elif action == "toggle":
-            sub_id = str(data.get("id") or "").strip()
-            if sub_id not in _RUBRIC_SUBS:
-                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 항목: {sub_id}"), 400
-            checked = list(state.get("checked") or [])
-            if sub_id in checked:
-                cat = _RUBRIC_SUBS[sub_id]["category"]
-                rest = [x for x in checked if _RUBRIC_SUBS.get(x, {}).get("category") == cat and x != sub_id]
-                if not rest:
-                    name = next((c["name"] for c in _RUBRIC_CATS if c["id"] == cat), cat)
-                    return jsonify(ok=False, code="last_in_category",
-                                   error=f"{name} 항목은 최소 1개를 켜 두어야 합니다."), 400
-                checked.remove(sub_id)
-                changed = f"{_RUBRIC_SUBS[sub_id]['name']} 끔"
+        elif action in ("toggle_use", "toggle", "toggle_fun"):
+            item_id = str(data.get("id") or "").strip()
+            if item_id not in _RUBRIC_SUBS and item_id not in _RUBRIC_FUN:
+                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 항목: {item_id}"), 400
+            if action == "toggle_use":
+                tracks = [str(data.get("track") or "select").strip()]
             else:
-                checked.append(sub_id)
-                changed = f"{_RUBRIC_SUBS[sub_id]['name']} 켬"
-            state["checked"] = checked
-
-        elif action == "toggle_fun":
-            fun_id = str(data.get("id") or "").strip()
-            if fun_id not in _RUBRIC_FUN:
-                return jsonify(ok=False, code="bad_id", error=f"알 수 없는 재미 항목: {fun_id}"), 400
-            fun = list(state.get("fun") or [])
-            if fun_id in fun:
-                fun.remove(fun_id)
-                changed = f"{_RUBRIC_FUN[fun_id]['name']} 끔"
-            else:
-                fun.append(fun_id)
-                changed = f"{_RUBRIC_FUN[fun_id]['name']} 켬"
-            state["fun"] = fun
+                tracks = ["select", "write"]
+            verbs = []
+            for track in tracks:
+                if track not in ("select", "write"):
+                    return jsonify(ok=False, code="bad_track", error="track 은 select 또는 write 입니다."), 400
+                cur = list(state.get(track) or [])
+                if item_id in cur:
+                    rest = [x for x in cur if x != item_id]
+                    if item_id in _RUBRIC_SUBS and not any(x in _RUBRIC_SUBS for x in rest):
+                        label = "선별" if track == "select" else "작성"
+                        return jsonify(ok=False, code="last_in_track",
+                                       error=f"{label}에 쓰는 항목은 최소 1개를 켜 두어야 합니다."), 400
+                    cur = rest
+                    verbs.append("끔")
+                else:
+                    cur.append(item_id)
+                    verbs.append("켬")
+                state[track] = cur
+            track_label = "" if action != "toggle_use" else ("선별" if tracks[0] == "select" else "작성")
+            name = (_RUBRIC_SUBS.get(item_id) or _RUBRIC_FUN.get(item_id) or {}).get("name", item_id)
+            changed = (f"{name} {track_label} {verbs[0]}" if track_label else f"{name} {'/'.join(verbs)}").replace("  ", " ")
 
         elif action == "override":
             item_id = str(data.get("id") or "").strip()
@@ -1390,29 +1514,41 @@ def api_rubric_post():
             state["overrides"] = overrides
             changed = f"{item_id} 프롬프트 {'저장' if prompt else '삭제'}"
 
+        elif action == "memo":
+            memo = str(data.get("memo") or "").strip()[:1200]
+            state["memo"] = memo
+            changed = "전체 추가 지침 저장" if memo else "전체 추가 지침 삭제"
+
         elif action == "save":
             incoming = data.get("state") or {}
             if incoming.get("genre") and incoming["genre"] in (RUBRIC.get("genre_presets") or {}):
                 state["genre"] = incoming["genre"]
-            if isinstance(incoming.get("checked"), list):
-                state["checked"] = [x for x in incoming["checked"] if x in _RUBRIC_SUBS]
-            if isinstance(incoming.get("fun"), list):
-                state["fun"] = [x for x in incoming["fun"] if x in _RUBRIC_FUN]
+            known = set(_RUBRIC_SUBS) | set(_RUBRIC_FUN)
+            for track in ("select", "write"):
+                if isinstance(incoming.get(track), list):
+                    state[track] = [x for x in dict.fromkeys(incoming[track]) if x in known]
             if isinstance(incoming.get("overrides"), dict):
                 state["overrides"] = {str(k): str(v)[:600] for k, v in incoming["overrides"].items()
-                                      if (k in _RUBRIC_SUBS or k in _RUBRIC_FUN) and str(v).strip()}
+                                      if k in known and str(v).strip()}
+            if isinstance(incoming.get("memo"), str):
+                state["memo"] = incoming["memo"].strip()[:1200]
             changed = "셋팅 저장"
 
         else:
             return jsonify(ok=False, code="bad_action",
-                           error="action 은 use_genre/toggle/toggle_fun/override/save 중 하나입니다."), 400
+                           error="action 은 use_genre/toggle_use/override/memo/save 중 하나입니다."), 400
 
+        union = set(state.get("select") or []) | set(state.get("write") or [])
+        state["checked"] = [s for s in _RUBRIC_SUBS if s in union]
+        state["fun"] = [f for f in _RUBRIC_FUN if f in union]
         weights = rubric_weights(state)
+        counts = ("선별 %d · 작성 %d" % (len([x for x in state["select"] if x in _RUBRIC_SUBS]),
+                                          len([x for x in state["write"] if x in _RUBRIC_SUBS])))
         with conn:
             _kv_set(conn, "rubric_state", state)
         return jsonify(ok=True, action=action, changed=changed, rubric=rubric_view(state),
                        category_weights=weights["category_weights"], weight_sum=weights["weight_sum"],
-                       message=f"{changed} · 가중치 합 {weights['weight_sum']:.2f}")
+                       message=f"{changed} · {counts}")
     finally:
         conn.close()
 
@@ -2012,39 +2148,64 @@ _RUBRIC_FUN = {f["id"]: {"id": f["id"], "name": f.get("name", f["id"]),
 def rubric_default_state(preset_name: str | None = None) -> dict:
     genre = PRESET_GENRE.get(str(preset_name or ""), "essay")
     preset = (RUBRIC.get("genre_presets") or {}).get(genre) or {}
+    base = list(preset.get("default_checked_subcriteria") or [])
     return {
         "genre": genre,
-        "checked": list(preset.get("default_checked_subcriteria") or []),
+        "checked": list(base),
+        "select": list(base),
+        "write": list(base),
         "fun": [],
         "overrides": {},
+        "memo": "",
     }
 
 
 def rubric_state(conn: sqlite3.Connection, persona: dict | None = None) -> dict:
+    """루브릭 셋팅 — select(선별에 사용) / write(작성·채점에 사용) 두 용도 목록을 함께 갖는다."""
     state = _kv_get(conn, "rubric_state")
     if not isinstance(state, dict) or not state.get("genre"):
         # 읽기 경로에서는 쓰지 않는다(잠금 방지). 저장은 /api/rubric POST 에서만.
         return rubric_default_state((persona or {}).get("preset"))
-    state.setdefault("checked", [])
-    state.setdefault("fun", [])
-    state.setdefault("overrides", {})
-    known = {s for s in _RUBRIC_SUBS}
-    state["checked"] = [s for s in state["checked"] if s in known]
-    state["fun"] = [f for f in state["fun"] if f in _RUBRIC_FUN]
-    if not state["checked"]:
-        state["checked"] = list(((RUBRIC.get("genre_presets") or {}).get(state["genre"]) or {})
-                                .get("default_checked_subcriteria") or [])
+    known = set(_RUBRIC_SUBS) | set(_RUBRIC_FUN)
+    select, write = state.get("select"), state.get("write")
+    if not isinstance(select, list) or not isinstance(write, list):
+        # 예전 상태(checked 하나뿐) → 두 용도 모두 켜긴 것으로 옮긴다.
+        legacy = [x for x in (state.get("checked") or []) + (state.get("fun") or []) if x in known]
+        select, write = list(legacy), list(legacy)
+    state["select"] = [x for x in dict.fromkeys(select) if x in known]
+    state["write"] = [x for x in dict.fromkeys(write) if x in known]
+    if not isinstance(state.get("overrides"), dict):
+        state["overrides"] = {}
+    if not isinstance(state.get("memo"), str):
+        state["memo"] = ""
+    if not [x for x in state["select"] if x in _RUBRIC_SUBS]:
+        state["select"] = list(dict.fromkeys(state["select"] + list(
+            ((RUBRIC.get("genre_presets") or {}).get(state["genre"]) or {}).get("default_checked_subcriteria") or [])))
+    if not [x for x in state["write"] if x in _RUBRIC_SUBS]:
+        state["write"] = list(dict.fromkeys(state["write"] + list(
+            ((RUBRIC.get("genre_presets") or {}).get(state["genre"]) or {}).get("default_checked_subcriteria") or [])))
+    union = set(state["select"]) | set(state["write"])
+    state["checked"] = [s for s in _RUBRIC_SUBS if s in union]
+    state["fun"] = [f for f in _RUBRIC_FUN if f in union]
     return state
 
 
-def rubric_weights(state: dict) -> dict:
-    """장르 가중치 + 체크 상태 → 대분류·소항목 유효 가중치(합 1.0)."""
+def rubric_active_ids(state: dict, track: str | None = None) -> list[str]:
+    if track == "select":
+        return list(state.get("select") or [])
+    if track == "write":
+        return list(state.get("write") or [])
+    return list(dict.fromkeys(list(state.get("select") or []) + list(state.get("write") or [])))
+
+
+def rubric_weights(state: dict, track: str | None = None) -> dict:
+    """장르 가중치 + 켜둔 상태 → 대분류·소항목 유효 가중치(합 1.0). track 을 주면 그 용도 항목만."""
     preset = (RUBRIC.get("genre_presets") or {}).get(state.get("genre")) or {}
     genre_weights = preset.get("category_weights") or {}
-    checked = set(state.get("checked") or [])
+    active = set(rubric_active_ids(state, track))
     cats: dict[str, dict] = {}
     for cat in _RUBRIC_CATS:
-        subs = [s for s in _RUBRIC_SUBS.values() if s["category"] == cat["id"] and s["id"] in checked]
+        subs = [s for s in _RUBRIC_SUBS.values() if s["category"] == cat["id"] and s["id"] in active]
         if not subs:
             continue
         total = sum(s["weight"] for s in subs) or 1.0
@@ -2054,7 +2215,7 @@ def rubric_weights(state: dict) -> dict:
             ),
             "subweights": {s["id"]: round(s["weight"] / total, 6) for s in subs},
             "excluded": [s["id"] for s in _RUBRIC_SUBS.values()
-                         if s["category"] == cat["id"] and s["id"] not in checked],
+                         if s["category"] == cat["id"] and s["id"] not in active],
         }
     raw = {cid: info["genre_weight"] for cid, info in cats.items()}
     total_weight = sum(raw.values()) or 1.0
@@ -2064,19 +2225,21 @@ def rubric_weights(state: dict) -> dict:
         "categories": cats,
         "category_weights": {cid: info["weight"] for cid, info in cats.items()},
         "weight_sum": round(sum(info["weight"] for info in cats.values()), 6),
-        "checked": [s for s in _RUBRIC_SUBS if s in checked],
-        "fun": list(state.get("fun") or []),
+        "checked": [s for s in _RUBRIC_SUBS if s in active],
+        "fun": [f for f in _RUBRIC_FUN if f in active],
     }
 
 
-def rubric_prompt(state: dict, compact: bool = False) -> str:
-    """체크된 항목만 골라 평가·생성 프롬프트 블록으로 조립한다.
+def rubric_prompt(state: dict, compact: bool = False, track: str | None = None) -> str:
+    """켜둔 항목만 골라 평가·생성 프롬프트 블록으로 조립한다. track='select'|'write' 로 용도별 항목만.
 
     compact=True 는 10초 예산 안에서 호출되는 미니앱용 — 항목 설명을 빼고 90_100 기준과
     사용자 지정 프롬프트만 남겨 프롬프트를 줄인다.
     """
-    weights = rubric_weights(state)
-    lines = [f"[표준 평가 루브릭 v{RUBRIC_VERSION} · 통과 기준 {RUBRIC_THRESHOLD:.1f}점]",
+    weights = rubric_weights(state, track)
+    purpose = {"select": "글 선별 — 이 기준에 못 미치면 침묵(SILENT)",
+               "write": "초안 작성·자체 채점"}.get(track or "", "표준 채점")
+    lines = [f"[평가 루브릭 v{RUBRIC_VERSION} · 통과 기준 {RUBRIC_THRESHOLD:.1f}점 · 용도: {purpose}]",
              f"- 장르: {GENRE_LABELS.get(state.get('genre'), state.get('genre'))}"]
     lines.append("- 대분류 가중치: " + ", ".join(f"{info['name']} {info['weight']:.2f}" for info in weights["categories"].values()))
     for cid, info in weights["categories"].items():
@@ -2093,9 +2256,10 @@ def rubric_prompt(state: dict, compact: bool = False) -> str:
                 lines.append(f"  · 90_100: {sub['anchor']}")
             if sub["cap_rule"] and state.get("genre") in NON_ESSAY_GENRES:
                 lines.append(f"  · 상한 규칙: {sub['cap_rule']}")
-    if state.get("fun"):
+    fun_ids = [f for f in weights["fun"]]
+    if fun_ids:
         lines.append("\n[선택형 재미/스타일 항목 — 표준 점수에 합산하지 않고 fun_scores 로 분리]")
-        for fun_id in state["fun"]:
+        for fun_id in fun_ids:
             fun = _RUBRIC_FUN[fun_id]
             override = (state.get("overrides") or {}).get(fun_id)
             lines.append(f"- [{fun_id}] {fun['name']}: {override or fun['description']}")
@@ -2105,6 +2269,9 @@ def rubric_prompt(state: dict, compact: bool = False) -> str:
         lines.append(f"- 비에세이 무근거면 ep_1_concrete_evidence 최대 {EVIDENCE_CAP:.0f}점.")
         lines.append(f"- 보고서에서 경어체(-습니다)와 평서체(-한다) 혼용 시 ac_1 최소 {TONE_MIX_PENALTY:.0f}점 감점.")
     lines.append("- 모호한 완충어('어쩌면','사실상','매우','진짜') 반복 시 cr_3·ac_2 엄격 감점.")
+    memo = str(state.get("memo") or "").strip()
+    if memo:
+        lines.append(f"\n[전체 추가 지침 — 이 글에서 항상 지킨다]\n{memo}")
     return "\n".join(lines)
 
 
@@ -2164,7 +2331,7 @@ def rubric_evaluate(state: dict, text: str) -> dict:
     if state.get("genre") == "report" and honorific and plain:
         subs["ac_1_tone_consistency"] = max(0, subs["ac_1_tone_consistency"] - TONE_MIX_PENALTY)
 
-    weights = rubric_weights(state)
+    weights = rubric_weights(state, "write")
     cat_out, total, deductions = {}, 0.0, []
     for cid, info in weights["categories"].items():
         subtotal, sub_out = 0.0, {}
@@ -2195,8 +2362,10 @@ def rubric_evaluate(state: dict, text: str) -> dict:
 
 
 def rubric_view(state: dict) -> dict:
-    """셋팅 화면에 그릴 정보 — 장르·항목·프롬프트·현재 가중치."""
+    """셋팅 화면에 그릴 정보 — 장르·항목·프롬프트·현재 가중치·두 용도(선별/작성) 상태."""
     weights = rubric_weights(state)
+    sel_ids = set(state.get("select") or [])
+    wr_ids = set(state.get("write") or [])
     genres = []
     for key in GENRE_ORDER:
         preset = (RUBRIC.get("genre_presets") or {}).get(key) or {}
@@ -2212,7 +2381,7 @@ def rubric_view(state: dict) -> dict:
         for sub in [s for s in _RUBRIC_SUBS.values() if s["category"] == cat["id"]]:
             subs.append({
                 "id": sub["id"], "name": sub["name"],
-                "checked": sub["id"] in state.get("checked", []),
+                "select": sub["id"] in sel_ids, "write": sub["id"] in wr_ids,
                 "description": sub["description"], "anchor": sub["anchor"],
                 "override": (state.get("overrides") or {}).get(sub["id"], ""),
                 "cap_rule": sub["cap_rule"] if state.get("genre") in NON_ESSAY_GENRES else "",
@@ -2220,19 +2389,25 @@ def rubric_view(state: dict) -> dict:
             })
         categories.append({"id": cat["id"], "name": cat["name"],
                            "weight": weights["categories"].get(cat["id"], {}).get("weight", 0.0),
+                           "active": bool([s for s in subs if s["select"] or s["write"]]),
                            "subcriteria": subs})
     fun = [{
         "id": f["id"], "name": f["name"], "description": f["description"],
-        "checked": f["id"] in state.get("fun", []),
+        "select": f["id"] in sel_ids, "write": f["id"] in wr_ids,
         "recommended": f["id"] in (((RUBRIC.get("genre_presets") or {}).get(state.get("genre")) or {}).get("recommended_fun_criteria") or []),
         "override": (state.get("overrides") or {}).get(f["id"], ""),
     } for f in _RUBRIC_FUN.values()]
     return {
         "version": RUBRIC_VERSION, "pass_threshold": RUBRIC_THRESHOLD,
-        "state": {"genre": state.get("genre"), "checked": state.get("checked", []),
-                  "fun": state.get("fun", []), "overrides": state.get("overrides") or {}},
+        "state": {"genre": state.get("genre"),
+                  "select": state.get("select", []), "write": state.get("write", []),
+                  "overrides": state.get("overrides") or {}, "memo": state.get("memo", "")},
         "genres": genres, "categories": categories, "fun_criteria": fun,
         "category_weights": weights["category_weights"], "weight_sum": weights["weight_sum"],
+        "counts": {"select": len([x for x in sel_ids if x in _RUBRIC_SUBS]),
+                   "write": len([x for x in wr_ids if x in _RUBRIC_SUBS]),
+                   "fun_select": len([x for x in sel_ids if x in _RUBRIC_FUN]),
+                   "fun_write": len([x for x in wr_ids if x in _RUBRIC_FUN])},
     }
 
 
@@ -2369,7 +2544,7 @@ def api_draft():
             item, eff, angle, note,
             directive_text(snap["rejected_angles"]),
             persona.get("rejected_keywords") or [],
-            rubric_block=rubric_prompt(rstate, compact=True),
+            rubric_block=rubric_prompt(rstate, compact=True, track="write"),
         )
         started = time.time()
         try:
@@ -2395,19 +2570,152 @@ def api_draft():
             angle_label += f" · {note[:40]}"
         draft = save_draft(conn, eid, title, angle_label, content, model_used)
         rubric_result = rubric_evaluate(rstate, content)
-        scores = _kv_get(conn, "draft_scores", {}) or {}
-        scores[draft["draft_id"]] = {
-            "verdict": rubric_result["verdict"], "total": rubric_result["standard_total_score"],
-            "gap": rubric_result["gap_to_pass"], "genre": rubric_result["genre"],
-            "priority_fixes": rubric_result["priority_fixes"][:3],
-        }
         with conn:
-            _kv_set(conn, "draft_scores", scores)
+            _insert_revision(conn, draft["draft_id"], "draft", content=content,
+                             comment="초안 작성", model_used=model_used,
+                             score=rubric_score_summary(rubric_result))
         verdict_bit = f" · 루브릭 {rubric_result['verdict']} {rubric_result['standard_total_score']:.1f}"
         return jsonify(ok=True, draft=draft, model_used=model_used, elapsed_ms=elapsed_ms,
                        content_len=len(content), drafts_count=len(list_drafts(conn)),
                        rubric=rubric_result,
                        message=f"초안을 초안함에 넣었습니다 ({model_used}, {elapsed_ms}ms){verdict_bit}")
+    finally:
+        conn.close()
+
+
+
+# ---------------------------------------------------------------------------
+# 라우트: 초안 대화형 수정 (초안함에서 한 줄 지시 → Gemini)
+# ---------------------------------------------------------------------------
+
+REVISE_RULES = (
+    "1) 지시받은 부분만 고친다. 지시와 무관한 문장·문단을 새로 쓰거나 지우지 않는다.\n"
+    "2) 현재 초안과 재료에 없는 사실·수치·인물·인용을 만들지 않는다.\n"
+    "3) 완성된 글 한 편으로 낸다. 제목 줄·머리말·설명·불릿 없이 문단만 쓴다.\n"
+    "4) '~가 아니라' 대비 구문, 과장 형용사, 질문형 결말은 쓰지 않는다.\n"
+    "5) 분량은 현재 초안과 비슷하게 유지한다(±20%).\n"
+)
+
+
+def build_revision_prompt(current: str, instruction: str, eff: dict,
+                          rubric_block: str = "", prev_total: float | None = None) -> str:
+    score_line = f" (현재 자체 채점 {prev_total:.1f}점)" if prev_total is not None else ""
+    return (
+        "당신은 한 사람만을 위해 글을 고쳐 쓰는 '전속 칼럼니스트'다.\n"
+        "아래 [현재 초안]을 [수정 지시]대로 고쳐 완성본 한 편을 내라.\n\n"
+        f"[편집 설정]\n- 독자층: {eff['audience']}\n- 톤: {eff['tone']}\n"
+        f"- 금지 구문: {', '.join(eff['banned_phrases']) or '(없음)'}\n\n"
+        + (f"{rubric_block}\n\n" if rubric_block else "")
+        + f"[현재 초안{score_line}]\n{(current or '')[:6000]}\n\n"
+        f"[수정 지시]\n{instruction}\n\n"
+        f"[고치는 규칙]\n{REVISE_RULES}\n\n"
+        "출력 형식(그대로 지켜라):\n[코멘트] 무엇을 어떻게 바꿨는지 한 문장\n[본문]\n수정된 글 전문\n"
+    )
+
+
+def split_revision(text: str) -> tuple[str, str]:
+    """[코멘트]/[본문] 형식에서 코멘트와 본문을 가른다. 형식이 없으면 전체를 본문으로 본다."""
+    t = _strip_json_fence(text or "").strip()
+    if not t:
+        return "", ""
+    m = re.search(r"\[\s*본문\s*\]", t)
+    comment = ""
+    if m:
+        head = t[:m.start()]
+        body = t[m.end():].strip()
+        cm = re.search(r"\[\s*코멘트\s*\]\s*([^\n]+)", head)
+        if cm:
+            comment = cm.group(1).strip()
+        else:
+            comment = re.sub(r"\[\s*코멘트\s*\]", "", head).strip().split("\n")[0]
+    else:
+        body = re.sub(r"^\s*\[\s*코멘트\s*\]\s*", "", t, count=1)
+    body = body.strip()
+    body = re.sub(r"^```[a-zA-Z]*\s*", "", body)
+    body = re.sub(r"\s*```$", "", body).strip()
+    return comment.strip()[:300], body
+
+
+@app.post("/api/draft/revise")
+def api_draft_revise():
+    """초안 하나를 대화로 고친다 — 지시·응답·새 버전을 draft_revisions 에 차례로 쌓는다."""
+    data = request.get_json(silent=True) or {}
+    draft_id = str(data.get("draft_id") or "").strip()
+    instruction = str(data.get("instruction") or "").strip()[:400]
+    if not draft_id:
+        return jsonify(ok=False, code="bad_request", error="수정할 초안(draft_id)을 지정해 주세요."), 400
+    if not instruction:
+        return jsonify(ok=False, code="no_instruction", error="어떻게 고칠지 한 줄로 적어 주세요."), 400
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT draft_id, event_id, title, angle_label, content, model_used, created_at "
+            "FROM drafts WHERE draft_id=?", (draft_id,)
+        ).fetchone()
+        if not row:
+            return jsonify(ok=False, code="not_found", error=f"초안 {draft_id} 이(가) 초안함에 없습니다."), 404
+        draft = dict(zip(DRAFT_FIELDS, row))
+        revs = list_revisions(conn, draft_id)
+        versions = [r for r in revs if r["kind"] == "draft"]
+        current = (versions[-1]["content"] if versions else draft["content"]) or ""
+        prev_total = None
+        if versions and (versions[-1].get("score") or {}).get("total") is not None:
+            prev_total = float(versions[-1]["score"]["total"])
+
+        key, _src = _resolve_key(data)
+        if not key:
+            return jsonify(ok=False, code="no_key",
+                           error="Gemini API 키가 없습니다. ⚙ 설정에서 키를 넣으면 대화로 고칠 수 있습니다."), 400
+
+        presets = _kv_get(conn, "presets", {})
+        persona = _kv_get(conn, "persona", {})
+        eff = effective_config(presets, persona, persona.get("preset"))
+        rstate = rubric_state(conn, persona)
+        prompt = build_revision_prompt(
+            current, instruction, eff,
+            rubric_block=rubric_prompt(rstate, compact=True, track="write"),
+            prev_total=prev_total,
+        )
+        started = time.time()
+        try:
+            txt, model_used = gemini_generate(key, prompt, deadline_seconds=8.8, max_tokens=2400,
+                                              json_mode=False, temperature=0.4)
+        except Exception as exc:
+            return jsonify(ok=False, code="gemini_failed",
+                           error=f"Gemini 호출 실패: {exc}. 잠시 후 다시 시도해 주세요."), 502
+        elapsed_ms = int((time.time() - started) * 1000)
+
+        comment, new_content = split_revision(txt)
+        if len(new_content) < 40:
+            return jsonify(ok=False, code="empty_draft", error="수정된 초안이 비어 나왔습니다. 다시 시도해 주세요."), 502
+        if len(new_content) > 8000:
+            new_content = new_content[:8000]
+
+        rubric_result = rubric_evaluate(rstate, new_content)
+        summary = rubric_score_summary(rubric_result)
+        after = float(summary.get("total") or 0.0)
+        if prev_total is not None:
+            delta = after - prev_total
+            score_line = f"루브릭 {prev_total:.1f} → {after:.1f} ({delta:+.1f})"
+        else:
+            score_line = f"루브릭 {after:.1f}"
+        resp_comment = (comment or "지시대로 고쳤습니다.") + " · " + score_line
+
+        with conn:
+            instr_rev = _insert_revision(conn, draft_id, "instruction", content=instruction)
+            resp_rev = _insert_revision(conn, draft_id, "response", comment=resp_comment,
+                                        model_used=model_used, score=summary)
+            draft_rev = _insert_revision(conn, draft_id, "draft", content=new_content,
+                                         model_used=model_used, score=summary)
+        draft["content"] = new_content
+        return jsonify(
+            ok=True, draft_id=draft_id, draft=draft, version=len(versions) + 1,
+            instruction=instruction, comment=comment or "", response_comment=resp_comment,
+            model_used=model_used, elapsed_ms=elapsed_ms, content_len=len(new_content),
+            revision=draft_rev, instruction_revision=instr_rev, response_revision=resp_rev,
+            rubric=rubric_result, revisions=list_revisions(conn, draft_id),
+            message=f"수정했습니다 ({model_used}, {elapsed_ms}ms) · {resp_comment}",
+        )
     finally:
         conn.close()
 
@@ -2484,7 +2792,67 @@ def _yt_player(html: str) -> dict:
     return {}
 
 
-def _fetch_youtube(url: str, started: float, budget: float) -> dict:
+# Gemini `file_data.file_uri` — 자막이 없는 YouTube 영상도 짧으면 한 번에 인식한다(실측 2026-12-17).
+FILE_DATA_TIMEOUT = 8.5
+FILE_DATA_PROMPT = (
+    "이 유튜브 영상의 말을 받아쓰기 하듯 한국어로 옮기고, 이어서 핵심을 요약하라.\n"
+    "1) 화자 구분 없이 문단으로 정리한 전사문. 들리지 않는 말은 [불명]으로 적는다.\n"
+    "2) 빈 줄 하나 뒤에 '핵심 요약' 한 줄을 두고, 영상의 주장·근거·수치를 '- ' 목록 3~5줄로 적는다.\n"
+    "3) 판단에 필요한 화면 글자가 있으면 [화면] 표시로 짧게 적는다.\n"
+    "전사와 요약을 섞지 말고, 영상에 없는 내용을 만들지 마라."
+)
+# (모델, generationConfig 추가값) — 실측에서 먼저 성공하는 순서
+FILE_DATA_CHAIN = [
+    ("gemini-3.1-flash-lite", {"thinkingConfig": {"thinkingBudget": 0}}),
+    ("gemini-flash-lite-latest", {}),
+    ("gemini-3-flash-preview", {"thinkingConfig": {"thinkingBudget": 0}}),
+]
+
+
+def gemini_video_transcript(api_key: str, url: str, timeout: float = FILE_DATA_TIMEOUT) -> tuple[str, str]:
+    """YouTube URL 을 file_data.file_uri 로 직접 인식한다. (본문, 사용 모델). 실패하면 ("", "").
+
+    8.5초 안에서 한 번만 시도한다. 비공개·연령 제한·길이 제한은 모델을 바꿔도 같으므로 즉시 포기하고,
+    호출부는 그때만 본문 붙여넣기 / 채팅 전달 안내로 폴백한다.
+    """
+    started = time.time()
+    for model, extra_cfg in FILE_DATA_CHAIN:
+        left = timeout - (time.time() - started)
+        if left < 1.0:
+            break
+        gen_cfg = {"temperature": 0.0, "maxOutputTokens": 8192}
+        gen_cfg.update(extra_cfg)
+        try:
+            resp = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                params={"key": api_key},
+                json={"contents": [{"role": "user", "parts": [
+                    {"text": FILE_DATA_PROMPT},
+                    {"file_data": {"mime_type": "video/*", "file_uri": url}},
+                ]}], "generationConfig": gen_cfg},
+                timeout=max(0.8, left),
+            )
+        except requests.Timeout:
+            return "", ""
+        except Exception:
+            continue
+        if resp.status_code in (429, 500, 502, 503, 504):
+            continue
+        if resp.status_code >= 400:
+            return "", ""
+        try:
+            data = resp.json()
+        except Exception:
+            continue
+        cand = (data.get("candidates") or [{}])[0]
+        text = "".join(str(p.get("text", "")) for p in ((cand.get("content") or {}).get("parts") or [])).strip()
+        if text:
+            return text, model
+    return "", ""
+
+
+def _fetch_youtube(url: str, started: float, budget: float, *, key: str | None = None) -> dict:
+    """자막 → Gemini file_data 직접 인식(키가 있을 때 1회) → 본문 붙여넣기 안내 순으로 처리한다."""
     vid = _yt_video_id(url)
     if not vid:
         return {"status": "fetch_failed", "media": "youtube", "note": "YouTube 영상 id 를 찾지 못했습니다."}
@@ -2524,6 +2892,18 @@ def _fetch_youtube(url: str, started: float, budget: float) -> dict:
         if text:
             return {"status": "ok", "media": "youtube", "title": title, "body": text,
                     "method": f"youtube_captions:{track.get('languageCode')}", "note": ""}
+    # 자막이 없을 때 — Gemini 키가 있으면 영상 자체를 file_data.file_uri 로 1회 넘겨 본다.
+    if not key:
+        try:
+            key = _resolve_key({})[0]
+        except Exception:  # 요청 문맥 밖에서 불리면 키 없음으로 본다
+            key = (os.environ.get("GOOGLE_API_KEY") or "").strip()
+    if key:
+        left = max(1.0, min(FILE_DATA_TIMEOUT, 9.4 - (time.time() - started)))
+        body, model = gemini_video_transcript(key, url, timeout=left)
+        if body:
+            return {"status": "ok", "media": "youtube", "title": title, "body": body[:8000],
+                    "method": f"youtube_file_data({model})", "note": ""}
     return {"status": "no_captions", "media": "youtube", "title": title,
             "note": "이 영상은 자막을 받지 못했습니다(무자막 또는 접근 제한). 본문을 붙여 넣어 주세요."}
 
@@ -2546,12 +2926,12 @@ def _fetch_threads(html: str) -> dict:
             "note": "" if complete else "본문이 '더 보기'로 잘렸습니다. 전체 글은 본문을 붙여 넣어 주세요."}
 
 
-def _fetch_media(url: str, budget: float = 7.5) -> dict:
+def _fetch_media(url: str, budget: float = 7.5, *, key: str | None = None) -> dict:
     """URL 한 줄 → {status, media, title, body, method, note}. 10초 제한 안에서 시도한다."""
     started = time.time()
     media = _media_of(url)
     if media == "youtube":
-        return _fetch_youtube(url, started, budget)
+        return _fetch_youtube(url, started, budget, key=key)
     try:
         resp = requests.get(url, timeout=min(4.0, budget), headers={
             "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8",
@@ -2709,7 +3089,7 @@ def build_analysis_prompt(event: dict, eff: dict, ledger: list, rubric_block: st
         f"- 각도 스타일(앞 3개를 1·2·3 순서로): {', '.join(eff['angle_styles'])}\n"
         f"- 질문 개수: {eff['questions_per_pack']}\n\n"
         f"[칼럼니스트 헌법]\n{constitution}\n\n"
-        + (f"[통합 평가 루브릭 — 체크된 항목]\n{rubric_block}\n\n" if rubric_block else "")
+        + (f"[글 선별 기준 루브릭 — '선별'로 켜진 항목]\n{rubric_block}\n\n" if rubric_block else "")
         +
         "[기발행 원장 — 논점이 겹치면 decision=SILENT_DUPLICATE, duplicate_of 에 id]\n"
         + ("\n".join(ledger_lines) or "(없음)")
@@ -2819,8 +3199,9 @@ def api_analyze():
     request_line = str(data.get("request_line") or "").strip()[:300]
 
     fetch_info: dict = {}
+    key, key_src = _resolve_key(data)
     if url and len(body) < 80:
-        info = _fetch_media(url)
+        info = _fetch_media(url, key=key)
         fetch_info = {k: v for k, v in info.items() if k not in ("body",)}
         if not title and info.get("title"):
             title = str(info["title"])[:200]
@@ -2938,12 +3319,11 @@ def api_analyze():
                            message=f"SILENT — {gate['reason']} (Gemini 호출 없음)")
 
         # Phase 1 통과 → Gemini
-        key, key_src = _resolve_key(data)
         if not key:
             return jsonify(ok=False, code="no_key",
                            error="Gemini API 키가 없습니다. ⚙ 설정 서랍에 키를 입력하거나(브라우저에만 저장) 서버 키를 확인하세요."), 400
 
-        prompt = build_analysis_prompt(event, eff, ledger, rubric_block=rubric_prompt(rubric_state(conn, persona), compact=True))
+        prompt = build_analysis_prompt(event, eff, ledger, rubric_block=rubric_prompt(rubric_state(conn, persona), compact=True, track="select"))
         try:
             txt, model_used = gemini_generate(key, prompt, deadline_seconds=9.2, max_tokens=2048)
         except Exception as exc:

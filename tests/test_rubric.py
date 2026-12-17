@@ -347,3 +347,133 @@ def test_pre_filter_report_genre_mentions_cap_rule(project):
     assert gate.verdict == "SILENT_CONSTITUTION"
     assert "Cap Rule" in gate.reason
     assert gate.details["rubric"]["evidence_cap"] == EVIDENCE_CAP
+
+
+# --------------------------------------------------------------- 이슈 #6 — 선별/작성 두 트랙
+from src.rubric import RubricState, with_memo  # noqa: E402
+
+
+def test_two_tracks_hold_separate_lists_and_share_one_item(rubric):
+    state = state_for_genre(rubric, "report")
+    assert state.select == state.write  # 장르 기본값은 두 트랙 동일
+
+    state = toggle(state, rubric, "cr_3_vocabulary_precision", track="write")
+    assert "cr_3_vocabulary_precision" not in state.write
+    assert "cr_3_vocabulary_precision" in state.select  # 선별 트랙은 그대로
+    assert "cr_3_vocabulary_precision" in state.checked  # 합집합
+
+    state = toggle(state, rubric, "cr_3_vocabulary_precision", track="select")
+    assert "cr_3_vocabulary_precision" not in state.select
+    assert "cr_3_vocabulary_precision" not in state.write
+
+    state = toggle(state, rubric, "cr_3_vocabulary_precision", track="select")
+    state = toggle(state, rubric, "cr_3_vocabulary_precision", track="write")
+    # 한 항목이 두 트랙에 동시에 켜져 있을 수 있다
+    assert "cr_3_vocabulary_precision" in state.select
+    assert "cr_3_vocabulary_precision" in state.write
+
+
+def test_track_toggle_renormalizes_only_that_track(rubric):
+    state = state_for_genre(rubric, "report")
+    state = toggle(state, rubric, "ls_3_scannability", track="select")
+
+    sel = effective_weights(rubric, state, "select")["categories"]["logical_structure"]
+    wrt = effective_weights(rubric, state, "write")["categories"]["logical_structure"]
+    assert "ls_3_scannability" in sel["excluded"]
+    assert abs(sum(sel["subweights"].values()) - 1.0) < 1e-6
+    assert wrt["subweights"]["ls_3_scannability"] == 0.35  # 작성 트랙은 손대지 않는다
+
+    # 트랙 안의 대분류 마지막 항목은 끌 수 없다 — 그 트랙에서만 막힌다
+    state2 = toggle(state, rubric, "ls_1_macro_outline", track="select")
+    with pytest.raises(RubricError):
+        toggle(state2, rubric, "ls_2_paragraph_cohesion", track="select")
+    # 같은 항목을 작성 트랙에서 끄는 것은 막히지 않는다
+    state3 = toggle(state2, rubric, "ls_2_paragraph_cohesion", track="write")
+    assert "ls_2_paragraph_cohesion" not in state3.write
+
+
+def test_legacy_single_checked_list_migrates_to_both_tracks(project, rubric):
+    legacy = {"genre": "blog", "checked_subcriteria": ["cr_1_core_message", "ep_2_claim_grounding"]}
+    state = RubricState.from_dict(legacy, rubric)
+    assert state.select == state.write == ["cr_1_core_message", "ep_2_claim_grounding"]
+
+    (project / "state").mkdir(parents=True, exist_ok=True)
+    (project / "state" / "rubric_state.json").write_text(json.dumps(legacy), encoding="utf-8")
+    loaded = load_state(project, rubric, "columnist_builder")
+    assert loaded.genre == "blog"
+    assert loaded.select == loaded.write == legacy["checked_subcriteria"]
+
+    # 저장은 두 트랙을 따로 쓰고, 구버전 키도 함께 남긴다(미니앱·구버전 호환)
+    saved = json.loads(save_state(project, loaded).read_text(encoding="utf-8"))
+    assert saved["select_subcriteria"] == saved["write_subcriteria"] == legacy["checked_subcriteria"]
+    assert saved["checked_subcriteria"] == legacy["checked_subcriteria"]
+
+
+def test_promptout_separates_tracks(rubric):
+    state = state_for_genre(rubric, "report")
+    state = toggle(state, rubric, "ls_3_scannability", track="select")   # 선별에서만 해제
+    state = toggle(state, rubric, "cr_3_vocabulary_precision", track="write")  # 작성에서만 해제
+
+    sel = active_criteria_prompt(rubric, state, track="select")
+    wrt = active_criteria_prompt(rubric, state, track="write")
+    assert "ls_3_scannability" not in sel and "ls_3_scannability" in wrt
+    assert "cr_3_vocabulary_precision" in sel and "cr_3_vocabulary_precision" not in wrt
+    assert "용도: 글 선별" in sel and "용도: 초안 작성" in wrt
+
+
+def test_track_specific_override_stays_in_its_track(rubric):
+    state = state_for_genre(rubric, "report")
+    state = with_prompt_override(state, "cr_1_core_message", "첫 문장에 숫자를 넣어라", track="write")
+    assert "첫 문장에 숫자를 넣어라" in active_criteria_prompt(rubric, state, track="write")
+    assert "첫 문장에 숫자를 넣어라" not in active_criteria_prompt(rubric, state, track="select")
+
+    common = with_prompt_override(state, "ac_1_tone_consistency", "존댓말 하나로 통일")
+    assert "존댓말 하나로 통일" in active_criteria_prompt(rubric, common, track="write")
+    assert "존댓말 하나로 통일" in active_criteria_prompt(rubric, common, track="select")
+
+
+def test_memo_enters_both_track_prompts(rubric):
+    state = with_memo(state_for_genre(rubric, "essay"), "수치는 2024년 이후만 신뢰")
+    for track in ("select", "write"):
+        text = active_criteria_prompt(rubric, state, track=track)
+        assert "전체 추가 지침" in text
+        assert "수치는 2024년 이후만 신뢰" in text
+    assert with_memo(state, "  ").memo == ""
+
+
+def test_score_and_evaluate_use_write_track(rubric):
+    state = state_for_genre(rubric, "report")
+    state = toggle(state, rubric, "ep_1_concrete_evidence", track="select")  # 작성 트랙에는 남는다
+    result = evaluate_text(rubric, state, GOOD_TEXT)
+    assert result["track"] == "write"
+    assert "ep_1_concrete_evidence" in result["category_scores"]["evidence_persuasiveness"]["subcriteria"]
+    sel = evaluate_text(rubric, state, GOOD_TEXT, track="select")
+    assert "ep_1_concrete_evidence" not in sel["category_scores"]["evidence_persuasiveness"]["subcriteria"]
+
+
+def test_pre_filter_uses_select_track(project, event):
+    cfg = load_effective(project, "columnist_builder")
+    rubric_cfg = load_config(project)
+    state = state_for_genre(rubric_cfg, "report")
+    state = toggle(state, rubric_cfg, "cr_1_core_message", track="select")  # 선별에서만 해제
+    store = Store(project / "state_rubric3")
+    gate = run_pre_filter(event("EV-1001"), cfg, store, rubric=(rubric_cfg, state))
+    detail = gate.details["rubric"]
+    assert "cr_1_core_message" not in detail["selection_weights"]
+    assert "cr_1_core_message" not in detail["checked_subcriteria"]
+    assert "cr_1_core_message" in detail["write_subcriteria"]
+
+
+def test_writer_prompt_uses_write_track(project, event):
+    from src.agent.reference_reasoner import build_pack, classify_claims
+    from src.gates.pre_filter import content_hash
+
+    cfg = load_effective(project, "columnist_builder")
+    rubric_cfg = load_config(project)
+    state = state_for_genre(rubric_cfg, "report")
+    state = toggle(state, rubric_cfg, "cr_1_core_message", track="write")  # 작성에서만 해제
+    article = event("EV-1001")
+    pack = build_pack(article, classify_claims(article), cfg, content_hash(article))
+    prompt = build_writer_prompt(pack, cfg, rubric_cfg, state, angle_id=1)
+    assert "cr_1_core_message" not in prompt
+    assert "ls_1_macro_outline" in prompt

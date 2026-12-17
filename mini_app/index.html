@@ -306,14 +306,6 @@
   .result .rhead { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; margin-bottom: 4px; }
   .result .rmodel { font-family: var(--mono); font-size: 10px; color: var(--ink2); margin-top: 5px; }
 
-  .preset-card { border: 1px solid var(--rule); background: var(--paper); padding: 12px 13px; margin-bottom: 10px; }
-  .preset-card.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-  .preset-card .pname { font-family: var(--mono); font-size: 10px; color: var(--ink2); }
-  .preset-card h3 { font-family: var(--serif); font-size: 17px; margin: 2px 0 4px; }
-  .preset-card p { font-size: 13px; color: var(--ink2); margin: 0 0 8px; line-height: 1.5; }
-  .kv { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 4px 8px; font-size: 12.5px; line-height: 1.45; margin-bottom: 10px; }
-  .kv dt { font-family: var(--mono); font-size: 10px; color: var(--ink2); padding-top: 2px; }
-  .kv dd { margin: 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .wchip {
     font-family: var(--mono); font-size: 10.5px;
@@ -321,11 +313,6 @@
     padding: 4px 9px; background: var(--paper2); color: var(--ink2);
   }
   .wchip:hover { border-color: var(--accent); color: var(--accent); }
-  pre.directive {
-    margin: 0; white-space: pre-wrap; word-break: break-word;
-    font-family: var(--mono); font-size: 11.5px; line-height: 1.6;
-    background: var(--paper3); padding: 11px 12px; border-left: 3px solid var(--accent);
-  }
   .ledger-list { display: flex; flex-direction: column; gap: 8px; }
   .lentry { border-bottom: 1px dotted var(--rule); padding-bottom: 7px; }
   .lentry:last-child { border-bottom: 0; }
@@ -374,7 +361,7 @@
   .rrow .rmeta { font-family: var(--mono); font-size: 10px; color: var(--ink2); margin-top: 1px; }
   .redit { border: 0; background: none; color: var(--ink2); font-size: 14px; padding: 0 2px; cursor: pointer; flex: 0 0 auto; }
   .redit:hover { color: var(--accent); }
-  .rprompt { margin: 4px 0 10px 27px; }
+  .rprompt { margin: 2px 0 10px; }
   .rprompt textarea { width: 100%; min-height: 58px; font-family: var(--sans); font-size: 13px; padding: 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper2); color: var(--ink); }
   .rprompt .rdesc { font-size: 12px; color: var(--ink2); margin-bottom: 6px; line-height: 1.5; }
   .rprompt .btnrow { margin-top: 6px; }
@@ -383,6 +370,56 @@
   .genrechip small { display: block; font-family: var(--mono); font-size: 9px; font-weight: 400; opacity: 0.8; }
   .pastebox { border-top: 1px dashed var(--rule-strong); margin-top: 10px; padding-top: 10px; }
   .opt { font-family: var(--mono); font-size: 10px; color: var(--ink2); font-weight: 400; }
+
+  /* ---------- 루브릭 용도 토글 (선별 / 작성) ---------- */
+  .rusebtns { display: flex; gap: 4px; flex: 0 0 auto; margin-top: 1px; }
+  .usechip {
+    font-family: var(--mono); font-size: 10.5px; line-height: 1; letter-spacing: .02em;
+    padding: 7px 9px; border-radius: 3px; min-width: 34px;
+    border: 1px dashed var(--rule-strong); background: transparent; color: var(--ink2);
+    touch-action: manipulation;
+  }
+  .usechip.on { border-style: solid; background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .usechip.on[data-use-track="write"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .redit.has { color: var(--accent); }
+  .memohead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .memohead h4 { margin: 0; font-family: var(--serif); font-size: 15px; }
+  .memohead .btn { padding: 5px 9px; font-size: 11.5px; }
+  #rubricMemo textarea {
+    width: 100%; min-height: 62px; font-family: var(--sans); font-size: 13px; line-height: 1.6;
+    padding: 9px 10px; border: 1px solid var(--rule); border-radius: 8px;
+    background: var(--paper2); color: var(--ink); resize: vertical;
+  }
+
+  /* ---------- 초안 대화 기록 ---------- */
+  .vtag { font-family: var(--mono); font-size: 9.5px; border: 1px solid var(--rule-strong); padding: 1px 4px; border-radius: 2px; color: var(--ink2); flex: 0 0 auto; }
+  .scorechip { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 2px; flex: 0 0 auto; }
+  .scorechip.pass { background: var(--green-soft); color: var(--green); }
+  .scorechip.fail { background: var(--amber-soft); color: var(--amber); }
+  .sect-h {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--ink2); margin: 14px 0 7px; padding-top: 11px; border-top: 1px dotted var(--rule);
+  }
+  .sect-h .btn { padding: 5px 9px; font-size: 11.5px; }
+  .thread { display: flex; flex-direction: column; gap: 7px; }
+  .titem { font-size: 13px; line-height: 1.58; }
+  .tuser { background: var(--accent-soft); border-left: 2px solid var(--accent); padding: 8px 10px; }
+  .tai { background: var(--paper3); border-left: 2px solid var(--rule-strong); padding: 8px 10px; color: var(--ink); }
+  .tlab { font-family: var(--mono); font-size: 9.5px; letter-spacing: .05em; color: var(--ink2); display: block; margin-bottom: 2px; }
+  .tver { background: var(--paper); border: 1px solid var(--rule); padding: 8px 10px; }
+  .thead { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; background: none; border: 0; padding: 0; font-family: var(--mono); font-size: 10.5px; color: var(--ink2); }
+  .thead .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tbody { margin-top: 8px; }
+  .tbody .draft-text { font-size: 14px; line-height: 1.85; }
+  .tbody .btn { padding: 6px 10px; font-size: 12px; margin-top: 8px; }
+  .reviseform { display: flex; gap: 6px; margin-top: 12px; }
+  .reviseform input {
+    flex: 1; min-width: 0; border: 1px solid var(--rule-strong); background: var(--paper);
+    padding: 9px 10px; border-radius: 3px; font-size: 13.5px;
+  }
+  .reviseform input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .reviseform .btn { flex: 0 0 auto; }
 
 </style>
 </head>
@@ -399,7 +436,7 @@
     <button class="tab on" data-tab="inbox" role="tab" aria-selected="true">선별함</button>
     <button class="tab" data-tab="drafts" role="tab" aria-selected="false">초안함<em class="tabcount" id="draftCount"></em></button>
     <button class="tab" data-tab="analyze" role="tab" aria-selected="false">새 글감</button>
-    <button class="tab" data-tab="presets" role="tab" aria-selected="false">프리셋</button>
+    <button class="tab" data-tab="rubric" role="tab" aria-selected="false">루브릭</button>
   </nav>
 
   <main>
@@ -453,44 +490,13 @@
       </div>
     </section>
 
-    <section id="tab-presets" hidden>
+    <section id="tab-rubric" hidden>
       <div class="panel">
         <h2>평가 루브릭 <span class="keyline" id="rubricBadge" style="margin:0;display:inline-block"></span></h2>
         <div class="chips" id="rubricGenres"></div>
-        <p class="note" style="margin:8px 0 0">장르를 고르면 가중치와 기본 체크가 자동으로 맞춰집니다. 항목을 끄면 같은 대분류 안에서 가중치가 합 1.0 으로 다시 맞춰지고, ✎ 로 항목별 프롬프트를 직접 적을 수 있습니다.</p>
-        <div id="rubricBody" style="margin-top:8px"></div>
+        <div id="rubricBody" style="margin-top:10px"></div>
         <div id="rubricFun" style="margin-top:6px"></div>
-      </div>
-      <div class="panel">
-        <h2>프리셋</h2>
-        <div id="presetList"></div>
-      </div>
-      <div class="panel">
-        <h2>한 줄 수정</h2>
-        <div class="field">
-          <label for="editTarget">대상 프리셋</label>
-          <select id="editTarget"></select>
-        </div>
-        <div class="field">
-          <label for="editBrief">한 줄 요청</label>
-          <input id="editBrief" type="text" placeholder="예: 톤을 쉽게, 실패담 조건 빼줘" />
-        </div>
-        <div class="chips" id="briefExamples">
-          <button type="button" class="wchip" data-brief="톤을 쉽게, 실패담 조건 빼줘">톤을 쉽게, 실패담 조건 빼줘</button>
-          <button type="button" class="wchip" data-brief="각도를 타임라인·실무·반론 중심으로">각도를 타임라인·실무·반론 중심으로</button>
-          <button type="button" class="wchip" data-brief="과장 빼고 개발자 실패담만 뽑아줘">과장 빼고 개발자 실패담만 뽑아줘</button>
-          <button type="button" class="wchip" data-brief="영구 제외 키워드: 코닥, 노키아">영구 제외 키워드: 코닥, 노키아</button>
-        </div>
-        <div class="actions" style="border-top:0;padding-top:0">
-          <button class="btn primary" id="editBtn" type="button">수정 반영</button>
-          <button class="btn" id="createBtn" type="button">새 프리셋으로 만들기</button>
-          <span class="keyline" id="presetMsg" style="margin:0;align-self:center"></span>
-        </div>
-      </div>
-      <div class="panel">
-        <h2>편집 지침</h2>
-        <pre class="directive" id="directiveBox"></pre>
-        <div id="rejectedKeywords" style="margin-top:10px"></div>
+        <div id="rubricMemo" style="margin-top:14px"></div>
       </div>
       <div class="panel">
         <h2>기발행 원장</h2>
@@ -531,6 +537,7 @@
     analyzing: false,
     busy: false,
     drafting: false,
+    revising: null,
     open: {},
     draftsOpen: {}
   };
@@ -773,31 +780,88 @@
     box.innerHTML = list.map(cardHtml).join('');
   }
 
-  /* ---------- 렌더: 초안함 ---------- */
+  /* ---------- 렌더: 초안함 (최신 초안 · 대화 기록 · 지시 입력) ---------- */
   function fmtWhen(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(iso || ''));
     return m ? m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] : String(iso || '');
   }
-  function draftHtml(d) {
-    var open = !!S.draftsOpen[d.draft_id];
-    var prov = [fmtWhen(d.created_at), d.model_used, d.angle_label]
-      .filter(Boolean).map(esc).join(' · ');
-    var paras = String(d.content || '').split(/\n{2,}/).map(function (p) {
+  function cssq(v) {
+    return (window.CSS && CSS.escape) ? CSS.escape(String(v)) : String(v).replace(/"/g, '\\"');
+  }
+  function paras(text) {
+    return String(text || '').split(/\n{2,}/).map(function (p) {
       return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>';
     }).join('');
+  }
+  function scoreChip(score) {
+    if (!score || score.total == null) return '';
+    var pass = score.verdict === 'PASS';
+    return '<span class="scorechip ' + (pass ? 'pass' : 'fail') + '">' + esc(score.verdict || '') + ' ' +
+      Number(score.total).toFixed(1) + '</span>';
+  }
+  function draftVersions(d) {
+    return (d.revisions || []).filter(function (r) { return r.kind === 'draft'; });
+  }
+  function threadHtml(d) {
+    var versions = draftVersions(d);
+    var latest = versions.length ? versions[versions.length - 1] : null;
+    var rows = [];
+    var edits = 0;
+    (d.revisions || []).forEach(function (r) {
+      if (r.kind === 'draft') {
+        if (latest && r.rev_id === latest.rev_id) return;      // 최신 초안은 위에 따로 그린다
+        var n = versions.map(function (v) { return v.rev_id; }).indexOf(r.rev_id) + 1;
+        rows.push('<div class="titem tver">' +
+          '<button class="thead" type="button" data-vexp="' + esc(r.rev_id) + '">' +
+            '<span class="vtag">v' + n + '</span>' +
+            '<span class="grow">' + esc(fmtWhen(r.created_at)) + (r.model_used ? ' · ' + esc(r.model_used) : '') + '</span>' +
+            scoreChip(r.score) + '<span aria-hidden="true">▾</span>' +
+          '</button>' +
+          '<div class="tbody" id="tb-' + esc(r.rev_id) + '" hidden>' +
+            '<div class="draft-text">' + paras(r.content) + '</div>' +
+            '<button class="btn" type="button" data-act="copy_rev" data-draft="' + esc(d.draft_id) + '" data-rev="' + esc(r.rev_id) + '">복사</button>' +
+          '</div></div>');
+      } else if (r.kind === 'instruction') {
+        edits += 1;
+        rows.push('<div class="titem tuser"><span class="tlab">지시</span>' + esc(r.content) + '</div>');
+      } else if (r.kind === 'response') {
+        rows.push('<div class="titem tai"><span class="tlab">응답</span>' + esc(r.comment) + '</div>');
+      }
+    });
+    if (!rows.length) return '';
+    return '<div class="sect-h">대화 기록<span style="margin-left:auto;text-transform:none">' + edits + '회 수정</span></div>' +
+      '<div class="thread">' + rows.join('') + '</div>';
+  }
+  function draftHtml(d) {
+    var open = !!S.draftsOpen[d.draft_id];
+    var versions = draftVersions(d);
+    var latest = versions.length ? versions[versions.length - 1] : null;
+    var body = latest ? latest.content : (d.content || '');
+    var score = latest ? latest.score : d.score;
+    var vno = versions.length || 1;
+    var prov = [fmtWhen(d.created_at), d.model_used, d.angle_label].filter(Boolean).map(esc).join(' · ');
     var chev = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return '<article class="card v-draft' + (open ? ' open' : '') + '" data-draft="' + esc(d.draft_id) + '">' +
       '<button class="card-head" type="button" data-dtoggle="' + esc(d.draft_id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-      '<span class="badge draft">DRAFT</span>' +
-      '<span class="title">' + esc(d.title || '(제목 없음)') + '</span>' + chev +
+        '<span class="badge draft">DRAFT</span>' +
+        '<span class="title">' + esc(d.title || '(제목 없음)') + '</span>' +
+        '<span class="vtag">v' + vno + '</span>' + chev +
       '</button>' +
       '<div class="card-body"><div class="inner"><div class="card-in">' +
-      '<p class="prov">' + prov + '</p>' +
-      '<div class="draft-text">' + paras + '</div>' +
-      '<div class="actions">' +
-      '<button class="btn primary" type="button" data-act="copy_draft" data-draft="' + esc(d.draft_id) + '">복사</button>' +
-      '<button class="btn ghost" type="button" data-act="redo_draft" data-draft="' + esc(d.draft_id) + '">다시 쓰기</button>' +
-      '</div></div></div></div></article>';
+        '<p class="prov">' + prov + '</p>' +
+        '<div class="sect-h" style="margin-top:0;border-top:0;padding-top:0">최신 초안 v' + vno + scoreChip(score) +
+          '<span style="margin-left:auto;display:flex;gap:6px">' +
+            '<button class="btn" type="button" data-act="copy_draft" data-draft="' + esc(d.draft_id) + '">복사</button>' +
+            '<button class="btn ghost" type="button" data-act="redo_draft" data-draft="' + esc(d.draft_id) + '">다시 쓰기</button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="draft-text">' + paras(body) + '</div>' +
+        threadHtml(d) +
+        '<form class="reviseform" data-revise="' + esc(d.draft_id) + '">' +
+          '<input type="text" maxlength="400" placeholder="한 줄 수정 지시 · 예: 첫 문단을 절반으로, 수치는 앞으로" />' +
+          '<button class="btn primary" type="submit">보내기</button>' +
+        '</form>' +
+      '</div></div></div></article>';
   }
   function renderDrafts() {
     var d = S.data;
@@ -808,13 +872,13 @@
     var box = $('#draftList');
     if (!box) return;
     if (!list.length) {
-      box.innerHTML = '<div class="empty">아직 초안이 없습니다.<br>선별함에서 채택하면 초안이 여기 쌓입니다.</div>';
+      box.innerHTML = '<div class="empty">아직 초안이 없습니다.<br>선별함에서 글감을 펼쳐 초안을 쓰면 여기 쌓입니다.</div>';
       return;
     }
     box.innerHTML = list.map(draftHtml).join('');
   }
   function toggleDraft(id) {
-    var el = document.querySelector('.card[data-draft="' + (window.CSS && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"')) + '"]');
+    var el = document.querySelector('.card[data-draft="' + cssq(id) + '"]');
     if (!el) return;
     var open = !el.classList.contains('open');
     el.classList.toggle('open', open);
@@ -842,23 +906,33 @@
     S.draftsOpen = {}; S.draftsOpen[id] = true;
     switchTab('drafts');
     renderDrafts();
-    var el = document.querySelector('.card[data-draft="' + id + '"]');
+    var el = document.querySelector('.card[data-draft="' + cssq(id) + '"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function copyDraft(id) {
     var d = (S.data.drafts || []).filter(function (x) { return x.draft_id === id; })[0];
     if (!d) return;
     copyText(d.content || '').then(function () {
-      toast('초안을 복사했습니다');
+      toast('최신 초안을 복사했습니다');
     }, function () {
       selectDraftText(id);
       toast('복사를 막혔습니다 · 본문을 길게 눌러 복사하세요');
     });
   }
+  function copyRev(draftId, revId) {
+    var d = (S.data.drafts || []).filter(function (x) { return x.draft_id === draftId; })[0];
+    if (!d) return;
+    var rev = (d.revisions || []).filter(function (r) { return r.rev_id === revId; })[0];
+    if (!rev) return;
+    copyText(rev.content || '').then(function () {
+      toast('그 버전을 복사했습니다');
+    }, function () {
+      toast('복사를 막혔습니다 · 본문을 길게 눌러 복사하세요');
+    });
+  }
   function selectDraftText(id) {
-    var el = document.querySelector('.card[data-draft="' + id + '"] .draft-text');
+    var el = document.querySelector('.card[data-draft="' + cssq(id) + '"] .draft-text');
     if (!el || !window.getSelection || !document.createRange) return;
-    if (!el.classList.contains('open')) el.classList.add('open');
     var range = document.createRange();
     range.selectNodeContents(el);
     var sel = window.getSelection();
@@ -871,43 +945,43 @@
     var item = (S.data.items || []).filter(function (x) { return x.event_id === d.event_id; })[0];
     makeDraft(d.event_id, item ? (Number(item.chosen_angle_id) || 1) : 1, item ? (item.chosen_note || '') : '', false);
   }
+  function reviseDraft(draftId, instruction) {
+    instruction = String(instruction || '').trim();
+    if (!instruction) { toast('어떻게 고칠지 한 줄로 적어 주세요'); return; }
+    if (S.revising) { toast('수정 중입니다 · 잠시만요'); return; }
+    if (!getKey() && !(S.data && S.data.server_key_available)) {
+      toast('⚙ Gemini 키를 넣으면 대화로 고칠 수 있습니다');
+      return;
+    }
+    S.revising = draftId;
+    var form = document.querySelector('form[data-revise="' + cssq(draftId) + '"]');
+    var btn = form ? form.querySelector('button') : null;
+    var inp = form ? form.querySelector('input') : null;
+    if (btn) { btn.disabled = true; btn.textContent = '수정 중…'; }
+    if (inp) inp.disabled = true;
+    api('api/draft/revise', { method: 'POST', body: { draft_id: draftId, instruction: instruction } }).then(function (r) {
+      S.revising = null;
+      var b = r.body || {};
+      if (r.status !== 200 || !b.ok) {
+        if (btn) { btn.disabled = false; btn.textContent = '보내기'; }
+        if (inp) inp.disabled = false;
+        if (b.code === 'no_key') toast('⚙ Gemini 키를 넣으면 대화로 고칠 수 있습니다');
+        else toast(b.error || '수정하지 못했습니다');
+        return;
+      }
+      S.draftsOpen = {}; S.draftsOpen[draftId] = true;
+      toast(b.response_comment || '수정했습니다');
+      reload();
+    });
+  }
 
-  /* ---------- 렌더: 프리셋 / 지침 / 원장 ---------- */
-  function renderPresets() {
+  /* ---------- 렌더: 원장 ---------- */
+  function renderLedger() {
     var d = S.data;
     if (!d) return;
-    $('#presetList').innerHTML = (d.presets || []).map(function (p) {
-      var sel = p.selection_criteria || {};
-      var active = p.name === d.active_preset;
-      return '<div class="preset-card' + (active ? ' on' : '') + '">' +
-        '<div class="pname">' + esc(p.name) + (active ? ' · ACTIVE' : '') + (p.edited ? ' · EDITED' : '') + '</div>' +
-        '<h3>' + esc(p.label) + '</h3>' +
-        '<p>' + esc(p.description || '') + '</p>' +
-        '<dl class="kv">' +
-        '<dt>독자층</dt><dd>' + esc(p.audience) + '</dd>' +
-        '<dt>톤</dt><dd>' + esc(p.tone) + '</dd>' +
-        '<dt>선별 기준</dt><dd>verified ' + esc(sel.min_verified_facts) + '건 이상 · 실패담/현장 필수 ' + (sel.require_field_case ? '예' : '아니오') + ' · 중복 태그 ' + esc(sel.duplicate_tag_threshold) + '개</dd>' +
-        '<dt>각도 스타일</dt><dd>' + esc((p.angle_styles || []).join(', ')) + '</dd>' +
-        '<dt>금지 구문</dt><dd>' + esc((p.banned_phrases || []).join(', ') || '—') + '</dd>' +
-        '</dl>' +
-        '<button class="btn' + (active ? ' ghost' : ' primary') + '" type="button" data-preset-use="' + esc(p.name) + '"' + (active ? ' disabled' : '') + '>' + (active ? '사용 중' : '이 프리셋 사용') + '</button>' +
-        '</div>';
-    }).join('');
-
-    var selEl = $('#editTarget');
-    var current = selEl.value;
-    selEl.innerHTML = (d.presets || []).map(function (p) {
-      return '<option value="' + esc(p.name) + '">' + esc(p.label) + ' (' + esc(p.name) + ')</option>';
-    }).join('');
-    if (current && (d.presets || []).some(function (p) { return p.name === current; })) selEl.value = current;
-    else selEl.value = d.active_preset;
-
-    $('#directiveBox').textContent = d.directive || '_아직 학습된 규칙이 없습니다._';
-    var kws = d.persona.rejected_keywords || [];
-    $('#rejectedKeywords').innerHTML = kws.length
-      ? '<div class="chips" style="margin:0">' + kws.map(function (k) { return '<span class="wchip">' + esc(k) + '</span>'; }).join('') + '</div>'
-      : '';
-    $('#ledgerList').innerHTML = (d.ledger || []).map(function (e) {
+    var box = $('#ledgerList');
+    if (!box) return;
+    box.innerHTML = (d.ledger || []).map(function (e) {
       return '<div class="lentry"><span class="lid">' + esc(e.id) + ' · ' + esc(e.published_at || '') + '</span>' +
         '<strong>' + esc(e.title) + '</strong>' +
         '<p>' + esc(e.thesis || '') + '</p>' +
@@ -915,7 +989,7 @@
     }).join('') || '<div class="empty">기발행 원장이 비어 있습니다.</div>';
   }
 
-  /* ---------- 평가 루브릭 셋팅 ---------- */
+  /* ---------- 평가 루브릭 셋팅 (선별 · 작성) ---------- */
   function rubricApi(body) {
     return api('api/rubric', { method: 'POST', body: body }).then(function (r) {
       var b = r.body || {};
@@ -926,51 +1000,53 @@
       return true;
     });
   }
-
+  function useChip(id, track, on) {
+    return '<button type="button" class="usechip' + (on ? ' on' : '') + '"' +
+      ' data-use-track="' + track + '" data-use-id="' + esc(id) + '"' +
+      ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (track === 'select' ? '선별' : '작성') + '</button>';
+  }
+  function promptPanel(item) {
+    return '<div class="rprompt" id="rp-' + esc(item.id) + '" hidden>' +
+      '<div class="rdesc">' + esc(item.description || '') + (item.anchor ? ' · 90~100: ' + esc(item.anchor) : '') + '</div>' +
+      '<textarea data-rubric-prompt="' + esc(item.id) + '" placeholder="이 항목에서 특별히 원하는 것을 한두 문장으로">' + esc(item.override || '') + '</textarea>' +
+      '<div class="btnrow"><button class="btn primary" type="button" data-rubric-save="' + esc(item.id) + '">저장</button>' +
+      '<button class="btn ghost" type="button" data-rubric-clear="' + esc(item.id) + '">지우기</button></div></div>';
+  }
+  function rubricRow(item, meta) {
+    return '<div class="rrow">' +
+      '<span class="rtext"><span class="rname">' + esc(item.name) + '</span>' +
+      (meta ? '<span class="rmeta">' + meta + '</span>' : '') + '</span>' +
+      '<span class="rusebtns">' + useChip(item.id, 'select', item.select) + useChip(item.id, 'write', item.write) + '</span>' +
+      '<button class="redit' + (item.override ? ' has' : '') + '" type="button" data-rubric-edit="' + esc(item.id) + '" aria-label="항목 프롬프트">✎</button>' +
+      '</div>' + promptPanel(item);
+  }
   function renderRubric() {
     var d = S.data && S.data.rubric;
     var box = $('#rubricBody');
     if (!d || !box) return;
     var state = d.state || {};
-    $('#rubricBadge').textContent = 'v' + d.version + ' · 통과 ' + Number(d.pass_threshold).toFixed(1) + ' · 가중치 합 ' + Number(d.weight_sum || 0).toFixed(2);
+    var c = d.counts || {};
+    $('#rubricBadge').textContent = 'v' + d.version + ' · 통과 ' + Number(d.pass_threshold).toFixed(1) +
+      ' · 선별 ' + (c.select || 0) + ' · 작성 ' + (c.write || 0);
     $('#rubricGenres').innerHTML = (d.genres || []).map(function (g) {
       return '<button type="button" class="genrechip' + (g.key === state.genre ? ' on' : '') + '" data-genre="' + esc(g.key) + '">' +
-        esc(g.label) + '<small>' + esc(Object.keys(g.category_weights || {}).length ? Object.keys(g.category_weights).map(function (k) { return Number(g.category_weights[k]).toFixed(2); }).join(' / ') : '') + '</small></button>';
+        esc(g.label) + '</button>';
     }).join('');
-
-    box.innerHTML = (d.categories || []).map(function (c) {
-      var rows = (c.subcriteria || []).map(function (s) {
-        return '<div class="rrow' + (s.checked ? '' : ' off') + '" data-sub="' + esc(s.id) + '">' +
-          '<input type="checkbox" data-rubric-toggle="' + esc(s.id) + '"' + (s.checked ? ' checked' : '') + ' aria-label="' + esc(s.name) + '" />' +
-          '<span class="rtext"><span class="rname">' + esc(s.name) + '</span>' +
-          '<span class="rmeta">' + esc(s.id) + ' · 비중 ' + Number(s.weight || 0).toFixed(2) + (s.override ? ' · 프롬프트 지정됨' : '') + (s.cap_rule ? ' · 상한 70' : '') + '</span>' +
-          (s.override ? '<div class="rdesc" style="font-size:11px;color:var(--ink2);margin-top:2px">“' + esc(s.override) + '”</div>' : '') +
-          '</span>' +
-          '<button class="redit" type="button" data-rubric-edit="' + esc(s.id) + '" title="항목 프롬프트">✎</button>' +
-          '</div>' +
-          '<div class="rprompt" id="rp-' + esc(s.id) + '" hidden>' +
-          '<div class="rdesc">' + esc(s.description || '') + (s.anchor ? ' · 기준(90~100): ' + esc(s.anchor) : '') + '</div>' +
-          '<textarea data-rubric-prompt="' + esc(s.id) + '" placeholder="이 항목에서 특별히 원하는 것을 한두 문장으로">' + esc(s.override || '') + '</textarea>' +
-          '<div class="btnrow"><button class="btn primary" type="button" data-rubric-save="' + esc(s.id) + '">저장</button>' +
-          '<button class="btn ghost" type="button" data-rubric-clear="' + esc(s.id) + '">지우기</button></div>' +
-          '</div>';
+    box.innerHTML = (d.categories || []).map(function (cat) {
+      var rows = (cat.subcriteria || []).map(function (s) {
+        return rubricRow(s, '비중 ' + Number(s.weight || 0).toFixed(2) + (s.cap_rule ? ' · 상한 70' : ''));
       }).join('');
-      return '<div class="rgroup"><div class="rgroup-head"><h4>' + esc(c.name) + '</h4><span>비중 ' + Number(c.weight || 0).toFixed(2) + '</span></div>' + rows + '</div>';
+      return '<div class="rgroup"><div class="rgroup-head"><h4>' + esc(cat.name) + '</h4>' +
+        '<span>' + (cat.active ? '비중 ' + Number(cat.weight || 0).toFixed(2) : '꺼짐') + '</span></div>' + rows + '</div>';
     }).join('');
-
     var funRows = (d.fun_criteria || []).map(function (f) {
-      return '<div class="rrow' + (f.checked ? '' : ' off') + '">' +
-        '<input type="checkbox" data-fun-toggle="' + esc(f.id) + '"' + (f.checked ? ' checked' : '') + ' aria-label="' + esc(f.name) + '" />' +
-        '<span class="rtext"><span class="rname">' + esc(f.name) + (f.recommended ? ' · 추천' : '') + '</span>' +
-        '<span class="rmeta">' + (f.checked ? '표준 점수에 합산하지 않고 따로 채점' : '꺼짐') + (f.override ? ' · 프롬프트 지정됨' : '') + '</span></span>' +
-        '<button class="redit" type="button" data-rubric-edit="' + esc(f.id) + '" title="항목 프롬프트">✎</button></div>' +
-        '<div class="rprompt" id="rp-' + esc(f.id) + '" hidden>' +
-        '<div class="rdesc">' + esc(f.description || '') + '</div>' +
-        '<textarea data-rubric-prompt="' + esc(f.id) + '" placeholder="이 항목에서 특별히 원하는 것을 한두 문장으로">' + esc(f.override || '') + '</textarea>' +
-        '<div class="btnrow"><button class="btn primary" type="button" data-rubric-save="' + esc(f.id) + '">저장</button>' +
-        '<button class="btn ghost" type="button" data-rubric-clear="' + esc(f.id) + '">지우기</button></div></div>';
+      return rubricRow(f, f.recommended ? '추천' : '별도 채점');
     }).join('');
-    $('#rubricFun').innerHTML = '<div class="rgroup"><div class="rgroup-head"><h4>재미 · 스타일 (별도 트랙)</h4><span>미합산</span></div>' + funRows + '</div>';
+    $('#rubricFun').innerHTML = '<div class="rgroup"><div class="rgroup-head"><h4>재미 · 스타일</h4><span>점수 미합산</span></div>' + funRows + '</div>';
+    $('#rubricMemo').innerHTML = '<div class="memohead"><h4>전체 추가 지침</h4>' +
+      '<button class="btn primary" type="button" id="memoSave">저장</button></div>' +
+      '<textarea id="memoInput" maxlength="1200" placeholder="모든 선별·초안에 늘 적용할 규칙 (예: 숫자는 문단 첫 문장에만, 고유명사는 원문 표기 그대로)">' +
+      esc(state.memo || '') + '</textarea>';
   }
 
   /* ---------- 새 글감: 붙여넣기 폴백 ---------- */
@@ -997,7 +1073,7 @@
     if (!S.data) return;
     renderInbox();
     renderDrafts();
-    renderPresets();
+    renderLedger();
     renderRubric();
     renderAnalyzeKeyline();
     renderAnalyzeResult();
@@ -1206,33 +1282,6 @@
     });
   }
 
-  /* ---------- 프리셋 ---------- */
-  function submitPreset(action) {
-    var brief = $('#editBrief').value.trim();
-    if (!brief) { toast('한 줄 요청을 입력해 주세요'); return; }
-    var name = $('#editTarget').value;
-    $('#presetMsg').textContent = '반영 중…';
-    api('api/presets', { method: 'POST', body: { action: action, name: name, brief: brief } }).then(function (r) {
-      var b = r.body || {};
-      if (r.status !== 200 || !b.ok) {
-        $('#presetMsg').textContent = '';
-        toast(b.error || '프리셋을 반영하지 못했습니다');
-        return;
-      }
-      $('#presetMsg').textContent = (b.message || '반영됨') + ' · ' + (b.via || 'rules');
-      toast(b.message || '프리셋 반영됨');
-      reload();
-    });
-  }
-  function usePreset(name) {
-    api('api/presets', { method: 'POST', body: { action: 'use', name: name } }).then(function (r) {
-      var b = r.body || {};
-      if (r.status !== 200 || !b.ok) { toast(b.error || '프리셋 전환 실패'); return; }
-      toast(b.message || '프리셋 전환됨');
-      reload();
-    });
-  }
-
   /* ---------- 탭 / 드로어 ---------- */
   function switchTab(name) {
     S.tab = name;
@@ -1241,7 +1290,7 @@
       t.classList.toggle('on', on);
       t.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    ['inbox', 'drafts', 'analyze', 'presets'].forEach(function (n) {
+    ['inbox', 'drafts', 'analyze', 'rubric'].forEach(function (n) {
       $('#tab-' + n).hidden = n !== name;
     });
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1262,6 +1311,12 @@
     var t = ev.target;
     var tab = t.closest && t.closest('.tab');
     if (tab) { switchTab(tab.dataset.tab); return; }
+    var vexp = t.closest && t.closest('button[data-vexp]');
+    if (vexp) {
+      var body = document.getElementById('tb-' + vexp.dataset.vexp);
+      if (body) body.hidden = !body.hidden;
+      return;
+    }
     var head = t.closest && t.closest('.card-head');
     if (head) {
       if (head.dataset.dtoggle) toggleDraft(head.dataset.dtoggle);
@@ -1281,14 +1336,11 @@
       }
       if (kind === 'show_draft') { openDraft(act.dataset.draft); return; }
       if (kind === 'copy_draft') { copyDraft(act.dataset.draft); return; }
+      if (kind === 'copy_rev') { copyRev(act.dataset.draft, act.dataset.rev); return; }
       if (kind === 'redo_draft') { redoDraft(act.dataset.draft); return; }
       doDecide(act.dataset.eid, kind);
       return;
     }
-    var use = t.closest && t.closest('button[data-preset-use]');
-    if (use) { usePreset(use.dataset.presetUse); return; }
-    var ex = t.closest && t.closest('#briefExamples .wchip');
-    if (ex) { $('#editBrief').value = ex.dataset.brief; return; }
     if (t.closest && t.closest('#gearBtn')) { openDrawer(); return; }
     if (t.id === 'drawerClose' || t.id === 'overlay') { closeDrawer(); return; }
     if (t.id === 'keySave') {
@@ -1306,12 +1358,16 @@
       toast('저장된 키를 지웠습니다');
       return;
     }
-    if (t.id === 'editBtn') { submitPreset('edit'); return; }
-    if (t.id === 'createBtn') { submitPreset('create'); return; }
-
     /* ---------- 평가 루브릭 ---------- */
     var gc = t.closest && t.closest('button[data-genre]');
     if (gc) { rubricApi({ action: 'use_genre', genre: gc.dataset.genre }); return; }
+    var uc = t.closest && t.closest('button[data-use-track]');
+    if (uc) { rubricApi({ action: 'toggle_use', id: uc.dataset.useId, track: uc.dataset.useTrack }); return; }
+    if (t.id === 'memoSave') {
+      var mi = $('#memoInput');
+      rubricApi({ action: 'memo', memo: mi ? mi.value : '' });
+      return;
+    }
     var re = t.closest && t.closest('button[data-rubric-edit]');
     if (re) {
       var box = $('#rp-' + re.dataset.rubricEdit);
@@ -1344,18 +1400,6 @@
   });
 
   document.addEventListener('change', function (ev) {
-    var t2 = ev.target;
-    if (t2 && t2.dataset && t2.dataset.rubricToggle) {
-      rubricApi({ action: 'toggle', id: t2.dataset.rubricToggle });
-      return;
-    }
-    if (t2 && t2.dataset && t2.dataset.funToggle) {
-      rubricApi({ action: 'toggle_fun', id: t2.dataset.funToggle });
-      return;
-    }
-  });
-
-  document.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.type === 'radio' && t.name && t.name.indexOf('ang-') === 0) {
       var eid = t.name.slice(4);
@@ -1382,7 +1426,14 @@
       doSelectAngle(eid2, 4, t.value);
       return;
     }
-    if (t.id === 'editTarget') return;
+  });
+
+  document.addEventListener('submit', function (ev) {
+    var form = ev.target;
+    if (!form || !form.dataset || !form.dataset.revise) return;
+    ev.preventDefault();
+    var input = form.querySelector('input');
+    reviseDraft(form.dataset.revise, input ? input.value : '');
   });
 
   $('#analyzeForm').addEventListener('submit', submitAnalyze);

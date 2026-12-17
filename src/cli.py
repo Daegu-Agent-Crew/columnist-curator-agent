@@ -32,6 +32,18 @@ from .config import (
     read_preset,
     set_persona_field,
 )
+from .drafts import (
+    DraftError,
+    format_history_rows,
+    get_draft,
+    latest_text,
+    list_drafts,
+    migrate_draft_revisions,
+    read_revisions,
+    restore_version,
+    revise_draft,
+    versions_of,
+)
 from .gates.pre_filter import run_pre_filter
 from .ingest import IngestError, ingest_url, to_event
 from .ingest.core import OFFLINE_CACHE_MISS, append_event, summary as ingest_summary
@@ -48,11 +60,13 @@ from .rubric import (
     genre_for_preset,
     load_config as load_rubric_config,
     load_state as load_rubric_state,
+    norm_track,
     save_state as save_rubric_state,
     selection_weights,
     state_for_genre,
     toggle as rubric_toggle,
     toggle_fun as rubric_toggle_fun,
+    with_memo,
     with_prompt_override,
 )
 from .store import Store, reset as reset_state
@@ -398,11 +412,28 @@ def _rubric(root: Path, preset: str | None = None):
     return cfg, state
 
 
+def _track_args(args) -> str | None:
+    """`--track select|write|both` → 'select' | 'write' | None(두 트랙 합집합)."""
+    return getattr(args, "track", None) or "both"
+
+
+def _track_label(track: str | None) -> str:
+    return {"select": "선별", "write": "작성"}.get(track or "", "선별+작성")
+
+
+def _count_label(state, cfg) -> str:
+    known = {s.id for s in cfg.subcriteria}
+    return (f"선별 {len([s for s in state.select if s in known])} · "
+            f"작성 {len([s for s in state.write if s in known])}")
+
+
 def cmd_rubric(args) -> int:
     root = _root(args)
     action = args.action or "show"
     try:
         cfg, state = _rubric(root, args.preset)
+        track = _track_args(args)
+        track_key = norm_track(track)
     except RubricError as exc:
         console.print(f"루브릭 오류: {exc}")
         return 2
@@ -417,10 +448,19 @@ def cmd_rubric(args) -> int:
             console.print(f"{mark} {key:<16} {g.label} · {weights} · 기본 체크 {len(g.default_checked)}/{len(cfg.subcriteria)}")
             if g.recommended_fun:
                 console.print(f"    추천 재미: {', '.join(g.recommended_fun)}")
-        console.print(f"현재 셋팅 · {state.genre} · 체크 {len(state.checked)}개 · 재미 {', '.join(state.fun_checked) or '없음'}")
+        console.print(f"현재 셋팅 · {state.genre} · {_count_label(state, cfg)} · 재미 {', '.join(state.fun_checked) or '없음'}")
         for cat in cfg.categories:
-            subs = [f"{'☑' if s.id in state.checked else '☐'} {s.name}" for s in cat.subcriteria]
-            console.print(f"   {cat.name}: " + " · ".join(subs))
+            subs = []
+            for s in cat.subcriteria:
+                marks = ("선" if s.id in state.select else "-") + ("작" if s.id in state.write else "-")
+                subs.append(f"[{marks}] {s.name}")
+            console.print(f"   {cat.name} (선별 {len([s for s in cat.subcriteria if s.id in state.select])} · "
+                          f"작성 {len([s for s in cat.subcriteria if s.id in state.write])}): " + " · ".join(subs))
+        console.print(f"   전체 추가 지침: {state.memo or '(없음)'}")
+        if state.track_overrides:
+            for name, value in state.track_overrides.items():
+                if value:
+                    console.print(f"   {_track_label(name)} 트랙 프롬프트: " + ", ".join(value))
         return 0
 
     if action == "use":
@@ -428,32 +468,42 @@ def cmd_rubric(args) -> int:
             console.print(f"장르를 지정하세요: rubric use <{'|'.join(GENRE_ORDER)}>")
             return 2
         try:
-            state = state_for_genre(cfg, args.value, keep_fun=state.fun_checked)
-            state.prompt_overrides = dict(state.prompt_overrides or {})
+            fresh = state_for_genre(cfg, args.value, keep_fun=state.fun_checked)
+            # 장르를 바꿔도 사용자가 쓴 지침·항목 프롬프트는 살린다
+            fresh.memo = state.memo
+            fresh.prompt_overrides = dict(state.prompt_overrides)
+            fresh.track_overrides = {k: dict(v) for k, v in state.track_overrides.items()}
+            state = fresh
         except RubricError as exc:
             console.print(str(exc))
             return 2
         path = save_rubric_state(root, state)
-        w = effective_weights(cfg, state)
-        console.print(f"장르 프로파일 · {w['genre_label']} ({state.genre}) · {path.relative_to(root)}")
-        console.print("   대분류 가중치 · " + ", ".join(f"{i['name']} {i['weight']:.2f}" for i in w["categories"].values()))
-        console.print(f"   기본 체크 {len(state.checked)}개 · 재미 {', '.join(state.fun_checked) or '없음'}")
+        console.print(f"장르 프로파일 · {state.genre} · 두 트랙 기본값 적용 · {path.relative_to(root)}")
+        for name in ("select", "write"):
+            w = effective_weights(cfg, state, name)
+            console.print(f"   {_track_label(name)} · " + ", ".join(f"{i['name']} {i['weight']:.2f}" for i in w["categories"].values()))
+        console.print(f"   {_count_label(state, cfg)} · 재미 {', '.join(state.fun_checked) or '없음'}")
         return 0
 
     if action == "toggle":
         if not args.value:
-            console.print("소항목 id 를 지정하세요: rubric toggle ep_1_concrete_evidence")
+            console.print("소항목 id 를 지정하세요: rubric toggle ep_1_concrete_evidence --track select")
             return 2
         try:
-            state = rubric_toggle(state, cfg, args.value)
+            state = rubric_toggle(state, cfg, args.value, track=track_key)
         except RubricError as exc:
             console.print(str(exc))
             return 2
         save_rubric_state(root, state)
-        w = effective_weights(cfg, state)
         cat = cfg.category_of(args.value)
-        console.print(f"토글 · {cfg.sub(args.value).name} → {'켜짐' if args.value in state.checked else '꺼짐'}")
-        console.print(f"   {cat.name} 재정규화 · " + ", ".join(f"{k} {v:.3f}" for k, v in w["categories"][cat.id]["subweights"].items()))
+        names = []
+        for name in ("select", "write") if track_key is None else (track_key,):
+            on = args.value in state.items(name)
+            w = effective_weights(cfg, state, name)
+            names.append(f"{_track_label(name)} {'켜짐' if on else '꺼짐'}")
+            console.print(f"   {_track_label(name)} {cat.name} 재정규화 · "
+                          + ", ".join(f"{k} {v:.3f}" for k, v in w["categories"][cat.id]["subweights"].items()))
+        console.print(f"토글 · {cfg.sub(args.value).name} → " + " / ".join(names))
         return 0
 
     if action == "fun":
@@ -469,29 +519,38 @@ def cmd_rubric(args) -> int:
         console.print(f"재미 항목 · {', '.join(state.fun_checked) or '없음'} (표준 점수에 합산하지 않음)")
         return 0
 
+    if action == "memo":
+        text = (args.value or " ".join(args.brief or [])).strip()
+        state = with_memo(state, text)
+        save_rubric_state(root, state)
+        console.print(f"전체 추가 지침 · {text or '(지움)'} — 두 트랙 프롬프트에 함께 들어간다")
+        return 0
+
     if action == "prompt":
         if not args.value:
-            console.print("항목 id 를 지정하세요: rubric prompt cr_1_core_message \"<항목별 프롬프트>\"")
+            console.print("항목 id 를 지정하세요: rubric prompt cr_1_core_message \"<항목별 프롬프트>\" --track write")
             return 2
         text = " ".join(args.brief or []).strip()
-        state = with_prompt_override(state, args.value, text)
+        state = with_prompt_override(state, args.value, text, track=track_key)
         save_rubric_state(root, state)
-        console.print(f"항목 프롬프트 · {args.value} → {text or '(지움)'}")
+        console.print(f"항목 프롬프트 · {args.value} · {_track_label(track_key)} → {text or '(지움)'}")
         return 0
 
     if action == "weights":
-        w = effective_weights(cfg, state)
-        console.print(f"유효 가중치 · {w['genre_label']} (합 {w['weight_sum']:.2f})")
-        for cid, info in w["categories"].items():
-            console.print(f"   {info['name']} {info['weight']:.3f} · " + ", ".join(f"{k} {v:.3f}" for k, v in info["subweights"].items()))
-            if info["excluded"]:
-                console.print(f"      제외: {', '.join(info['excluded'])}")
-        sel = selection_weights(cfg, state)
+        targets = ("select", "write") if track_key is None else (track_key,)
+        for name in targets:
+            w = effective_weights(cfg, state, name)
+            console.print(f"유효 가중치 · {_track_label(name)} · {w['genre_label']} (합 {w['weight_sum']:.2f})")
+            for cid, info in w["categories"].items():
+                console.print(f"   {info['name']} {info['weight']:.3f} · " + ", ".join(f"{k} {v:.3f}" for k, v in info["subweights"].items()))
+                if info["excluded"]:
+                    console.print(f"      제외: {', '.join(info['excluded'])}")
+        sel = selection_weights(cfg, state, "select")
         console.print("   선별 축 비중 · " + (", ".join(f"{k} {v:.3f}" for k, v in sel.items()) or "(체크 없음)"))
         return 0
 
     if action == "promptout":
-        console.print(active_criteria_prompt(cfg, state))
+        console.print(active_criteria_prompt(cfg, state, track=track_key), markup=False)
         return 0
 
     if action == "eval":
@@ -503,7 +562,7 @@ def cmd_rubric(args) -> int:
             console.print(f"파일이 없습니다: {path}")
             return 2
         text = path.read_text(encoding="utf-8")
-        result = evaluate_text(cfg, state, text)
+        result = evaluate_text(cfg, state, text, track=track_key or "write")
         console.print(format_report(result))
         return 0 if result["verdict"] == "PASS" else 1
 
@@ -516,6 +575,132 @@ def cmd_rubric(args) -> int:
 
     console.print(f"알 수 없는 rubric 명령: {action}")
     return 2
+
+
+# --------------------------------------------------------------- revise (초안함 대화형 수정)
+def _provider_generate(args, root: Path):
+    """(prompt -> (본문, 모델)) 생성기. 키가 없으면 DraftError 로 명확히 실패한다."""
+    provider = _provider(args, root)
+    if provider.offline:
+        raise DraftError(
+            "Gemini 키가 없어 초안을 고칠 수 없습니다. .env 의 GOOGLE_API_KEY 또는 --model 로 라이브 모델을 지정하세요. "
+            "(이력은 그대로 두었습니다)"
+        )
+
+    def generate(prompt: str) -> tuple[str, str]:
+        from langchain_core.messages import HumanMessage
+
+        model = provider.model
+        try:
+            model = model.bind_tools([])
+        except Exception:
+            pass
+        result = model.invoke([HumanMessage(content=prompt)])
+        content = result.content
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            text = "".join(
+                str(block.get("text", "")) if isinstance(block, dict) else str(block)
+                for block in content
+            )
+        else:
+            text = json.dumps(content, ensure_ascii=False)
+        return text, provider.name
+
+    return generate
+
+
+def cmd_revise(args) -> int:
+    root = _root(args)
+    try:
+        cfg, state = _rubric(root, getattr(args, "preset", None))
+    except RubricError as exc:
+        console.print(f"루브릭 오류: {exc}")
+        return 2
+    if args.list:
+        migrate_draft_revisions(root, cfg, state)
+        rows = list_drafts(root)
+        console.print(f"초안함 · {len(rows)}건")
+        for row in rows:
+            _text, score = latest_text(root, row)
+            count = len(versions_of(read_revisions(root, str(row.get("draft_id"))))) or 1
+            bits = [str(row.get("draft_id")), str(row.get("event_id") or ""), str(row.get("title") or "")[:36], f"{count}버전"]
+            if isinstance(score, dict) and score.get("total") is not None:
+                bits.append(f"{score.get('verdict')} {float(score['total']):.1f}")
+            console.print("   " + " · ".join(b for b in bits if b))
+        if not rows:
+            console.print("   (초안 없음 — `curator approve EV-1001` 또는 `curator draft EV-1001`)")
+        return 0
+    if not args.draft_id:
+        console.print("초안 id 가 필요합니다. `revise DR-1 \"고칠 지시\"` · `revise --list`")
+        return 2
+    try:
+        migrate_draft_revisions(root, cfg, state)
+        draft = get_draft(root, args.draft_id)
+    except DraftError as exc:
+        console.print(str(exc))
+        return 2
+    if draft is None:
+        console.print(f"초안 {args.draft_id} 이(가) 초안함에 없습니다. `revise --list` 로 확인하세요.")
+        return 2
+
+    revisions = read_revisions(root, args.draft_id)
+    versions = [r for r in revisions if r.get("kind") == "draft"]
+
+
+    if args.history:
+        console.print(f"초안 {args.draft_id} · {draft.get('event_id', '')} · {draft.get('title', '')}")
+        rows = format_history_rows(revisions)
+        for line in rows or ["   (이력 없음)"]:
+            console.print(f"   {line}")
+        return 0
+
+    if args.show:
+        n = int(args.show)
+        if n < 1 or n > len(versions):
+            console.print(f"버전 {n} 이 없습니다(1~{len(versions) or 1}).")
+            return 2
+        console.print(f"초안 {args.draft_id} v{n} · {len(versions[n - 1].get('content') or '')}자")
+        console.print("")
+        console.print(str(versions[n - 1].get("content") or ""))
+        return 0
+
+    if args.copy:
+        try:
+            info = restore_version(root, args.draft_id, int(args.copy))
+        except DraftError as exc:
+            console.print(str(exc))
+            return 2
+        console.print(f"복사 · {args.draft_id} v{info['copied']} → v{info['version']} (새 버전으로 되살림)")
+        return 0
+
+    instruction = " ".join(args.instruction or []).strip()
+    if not instruction:
+        console.print("어떻게 고칠지 한 줄로 적어 주세요: `revise DR-1 \"첫 문단을 3문장으로 줄여라\"`")
+        return 2
+    try:
+        effective = load_effective(root, getattr(args, "preset", None))
+        generate = _provider_generate(args, root)
+        info = revise_draft(
+            root, args.draft_id, instruction,
+            generate=generate, cfg=cfg, state=state,
+            audience=effective.audience, tone=effective.tone,
+            banned_phrases=effective.banned_phrases,
+            rubric_block=active_criteria_prompt(cfg, state, track="write"),
+        )
+    except (DraftError, ConfigError, ProviderError) as exc:
+        console.print(f"수정 실패 · {exc}")
+        return 2
+    except Exception as exc:
+        console.print(f"수정 실패 · {exc} (이력은 그대로 두었습니다)")
+        return 2
+    console.print(f"수정 · {info['draft_id']} v{info['version']} · {info['model_used']} · {len(info['draft']['content'])}자")
+    console.print(f"   변경 요약 · {info['response_comment']}")
+    console.print(format_report(info["rubric"]))
+    console.print(f"   이력 · `revise {info['draft_id']} --history` · 버전 {info['version']}건 누적")
+    return 0
+
 
 
 # --------------------------------------------------------------- draft / force
@@ -853,13 +1038,26 @@ def build_parser() -> argparse.ArgumentParser:
     ing.add_argument("--json", action="store_true", help="이벤트 JSON 출력")
     ing.set_defaults(func=cmd_ingest)
 
-    rb = sub.add_parser("rubric", help="통합 글 평가 루브릭 셋팅(장르·체크박스·항목 프롬프트)", parents=[common])
+    rb = sub.add_parser("rubric", help="통합 글 평가 루브릭 셋팅(장르·선별/작성 트랙·항목 프롬프트·전체 지침)", parents=[common])
     rb.add_argument("action", nargs="?", default="show",
-                    choices=["show", "use", "toggle", "fun", "prompt", "weights", "promptout", "eval", "reset"])
-    rb.add_argument("value", nargs="?", help="장르 키 / 소항목 id / 재미 항목 id / 파일 경로")
-    rb.add_argument("brief", nargs="*", help="항목별 프롬프트 문장 (prompt)")
+                    choices=["show", "use", "toggle", "fun", "memo", "prompt", "weights",
+                             "promptout", "eval", "reset"])
+    rb.add_argument("value", nargs="?", help="장르 키 / 소항목 id / 재미 항목 id / 파일 경로 / 지침 문장")
+    rb.add_argument("brief", nargs="*", help="항목별 프롬프트·전체 지침 문장")
+    rb.add_argument("--track", choices=["select", "write", "both"],
+                    help="어느 트랙에 적용할지(기본 both) — select=선별, write=작성·채점")
     rb.add_argument("--preset")
     rb.set_defaults(func=cmd_rubric)
+
+    rv = sub.add_parser("revise", help="초안함 대화형 수정 — 버전 이력(draft_revisions)", parents=[common])
+    rv.add_argument("draft_id", nargs="?", help="초안 id (DR-1 등) · --list 는 생략 가능")
+    rv.add_argument("instruction", nargs="*", help="한 줄 수정 지시")
+    rv.add_argument("--history", action="store_true", help="버전·지시·응답 목록")
+    rv.add_argument("--show", type=int, help="n번 버전 본문")
+    rv.add_argument("--copy", type=int, help="n번 버전을 새 버전으로 되살리기")
+    rv.add_argument("--list", action="store_true", help="초안함 목록")
+    rv.add_argument("--preset")
+    rv.set_defaults(func=cmd_revise)
 
     dr = sub.add_parser("draft", help="재료 팩으로 초안 작성 + 루브릭 채점", parents=[common])
     dr.add_argument("event_id")

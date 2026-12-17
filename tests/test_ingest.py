@@ -17,6 +17,7 @@ from src.ingest.adapters import (
     MEDIA_THREADS,
     MEDIA_WEB,
     MEDIA_YOUTUBE,
+    build_file_data_request,
     detect_media,
     extract_threads,
     extract_web,
@@ -230,10 +231,71 @@ def test_youtube_stt_fills_body_when_key_present(project, monkeypatch):
     monkeypatch.setattr(adapters, "fetch", lambda url, **kw: _resp(url, "<html></html>"))
     monkeypatch.setattr(adapters, "download_audio", lambda url, **kw: ("/tmp/audio.mp3", ""))
     monkeypatch.setattr(core, "transcribe_audio", lambda path, key=None, timeout=60.0: ("전사된 자막 본문입니다.", "gemini-flash-lite-latest"))
+    monkeypatch.setattr(adapters, "gemini_file_data", lambda url, key=None, timeout=120.0: ("", ""))
     result = ingest_url(project, "https://www.youtube.com/watch?v=abc", with_audio=True, stt=True)
     assert result.status == OK
     assert "전사된 자막" in result.body
     assert result.method.startswith("youtube_audio_stt")
+
+
+# --------------------------------------------------------------- 이슈 #5 — file_data 직접 인식
+def test_file_data_request_payload_points_at_youtube_uri():
+    url = "https://www.youtube.com/watch?v=abc123"
+    endpoint, body = build_file_data_request(url, "gemini-3.1-flash-lite")
+    assert endpoint.endswith("/models/gemini-3.1-flash-lite:generateContent")
+    parts = body["contents"][0]["parts"]
+    assert parts[0]["text"].startswith("이 유튜브 영상의 말")
+    assert parts[1]["file_data"] == {"mime_type": "video/*", "file_uri": url}
+    assert body["generationConfig"]["maxOutputTokens"] >= 4096
+    assert "inline_data" not in json.dumps(body)
+
+
+def test_youtube_file_data_runs_before_ytdlp_and_caches(project, monkeypatch):
+    monkeypatch.setattr(adapters, "fetch", lambda url, **kw: _resp(url, "<html></html>"))
+
+    def no_download(url, **kw):
+        raise AssertionError("file_data 가 되면 yt-dlp 오디오 추출을 쓰면 안 된다")
+
+    monkeypatch.setattr(adapters, "download_audio", no_download)
+    seen = {}
+
+    def fake_file_data(url, api_key=None, timeout=120.0):
+        seen["url"], seen["key"], seen["timeout"] = url, api_key, timeout
+        return "영상에서 직접 받아쓴 본문입니다.\n\n핵심 요약\n- 수치 하나", "gemini-3.1-flash-lite"
+
+    monkeypatch.setattr(adapters, "gemini_file_data", fake_file_data)
+    url = "https://www.youtube.com/watch?v=noCap123"
+    result = ingest_url(project, url, api_key="test-key")
+
+    assert seen == {"url": url, "key": "test-key", "timeout": 120.0}
+    assert result.status == OK and result.complete
+    assert result.method == "youtube_file_data(gemini-3.1-flash-lite)"
+    assert result.meta["file_data_model"] == "gemini-3.1-flash-lite"
+    assert result.cache_path and Path(result.cache_path).exists()
+
+    def exploding_fetch(url, **kw):
+        raise AssertionError("오프라인 모드에서는 네트워크를 쓰면 안 된다")
+
+    monkeypatch.setattr(core, "fetch", exploding_fetch)
+    monkeypatch.setattr(adapters, "fetch", exploding_fetch)
+    monkeypatch.setattr(adapters, "gemini_file_data", exploding_fetch)
+    replayed = ingest_url(project, url, offline=True)
+    assert replayed.status == OK
+    assert replayed.from_cache is True
+    assert replayed.body == result.body
+    assert replayed.method == result.method
+
+
+def test_youtube_file_data_failure_falls_back_to_paste(project, monkeypatch):
+    monkeypatch.setattr(adapters, "fetch", lambda url, **kw: _resp(url, "<html></html>"))
+    monkeypatch.setattr(adapters, "find_ytdlp", lambda: None)
+    monkeypatch.setattr(adapters, "gemini_file_data", lambda url, key=None, timeout=120.0: ("", ""))
+    result = ingest_url(project, "https://www.youtube.com/watch?v=priv123", api_key="test-key")
+    assert result.status == FETCH_FAILED
+    assert result.complete is False
+    assert "직접 인식도 실패" in result.reason
+    assert "붙여 넣" in result.reason
+    assert result.cache_path == ""
 
 
 # --------------------------------------------------------------- 로그인 벽·차단

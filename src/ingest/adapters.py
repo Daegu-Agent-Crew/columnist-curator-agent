@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html as html_lib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -339,6 +340,18 @@ def extract_threads(url: str, resp: FetchResponse, *, cookies: dict[str, str] | 
 # --------------------------------------------------------------------------- YouTube
 _CAPTION_LANG_PRIORITY = ("ko", "ko-KR", "en", "en-US")
 
+# Gemini `file_data.file_uri` 로 YouTube URL 을 직접 인식하는 경로(실측: 2026-12-17).
+# yt-dlp·deno 가 없는 환경에서도 무자막 영상을 처리한다.
+FILE_DATA_MIME = "video/*"
+FILE_DATA_MODELS = ("gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3-flash-preview")
+FILE_DATA_PROMPT = (
+    "이 유튜브 영상의 말을 받아쓰기 하듯 한국어로 옮기고, 이어서 핵심을 요약하라.\n"
+    "1) 화자 구분 없이 문단으로 정리한 전사문. 들리지 않는 말은 [불명]으로 적는다.\n"
+    "2) 빈 줄 하나 뒤에 '핵심 요약' 한 줄을 두고, 영상의 주장·근거·수치를 '- ' 목록 3~5줄로 적는다.\n"
+    "3) 판단에 필요한 화면 글자가 있으면 [화면] 표시로 짧게 적는다.\n"
+    "전사와 요약을 섞지 말고, 영상에 없는 내용을 만들지 마라."
+)
+
 
 def _video_id(url: str) -> str:
     parsed = urlparse(url)
@@ -428,6 +441,72 @@ def youtube_transcript(video_id: str) -> tuple[str, str, dict[str, Any]]:
     return "", "", meta
 
 
+def build_file_data_request(
+    url: str,
+    model: str,
+    prompt: str = FILE_DATA_PROMPT,
+    *,
+    temperature: float = 0.0,
+    max_tokens: int = 8192,
+) -> tuple[str, dict[str, Any]]:
+    """Gemini `generateContent` 요청 주소·본문 — YouTube URL 을 `file_data.file_uri` 로 직접 넘긴다.
+
+    자막도 오디오 추출도 없이 영상 자체를 입력으로 주는 경로라, 요청 모양이 곧 기능이다.
+    테스트는 이 함수가 만드는 페이로드를 그대로 검사한다.
+    """
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body: dict[str, Any] = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": prompt},
+                    {"file_data": {"mime_type": FILE_DATA_MIME, "file_uri": url}},
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+    }
+    return endpoint, body
+
+
+def gemini_file_data(url: str, api_key: str | None = None, *, timeout: float = 120.0) -> tuple[str, str]:
+    """무자막 YouTube URL → Gemini 가 영상에서 직접 전사·요약한 본문. (본문, 사용 모델).
+
+    키가 없으면 ("", "") 이다. 429·5xx 는 다음 모델로 넘기고, 그 밖의 4xx(비공개·연령 제한·길이 제한)는
+    모델을 바꿔도 같으므로 즉시 포기한다. 네트워크 함수는 테스트에서 이 함수만 바꿔 끼운다.
+    """
+    import urllib.error
+    import urllib.request
+
+    key = (api_key or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not key:
+        return "", ""
+    for model in FILE_DATA_MODELS:
+        endpoint, body = build_file_data_request(url, model)
+        request = urllib.request.Request(
+            f"{endpoint}?key={key}",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as resp:
+                data = json.load(resp)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504):
+                continue
+            break
+        except Exception:
+            continue
+        candidate = (data.get("candidates") or [{}])[0]
+        text = "".join(
+            str(p.get("text", "")) for p in ((candidate.get("content") or {}).get("parts") or [])
+        ).strip()
+        if text:
+            return text, model
+    return "", ""
+
+
 def find_ytdlp() -> str | None:
     """yt-dlp 실행 경로. PATH 뿐 아니라 현재 파이썬 환경(venv)의 bin 도 본다."""
     import sys
@@ -468,7 +547,15 @@ def download_audio(url: str, workdir: str | None = None, timeout: float = 60.0) 
     return (str(files[0]), "") if files else ("", "yt-dlp 결과 파일 없음")
 
 
-def extract_youtube(url: str, *, cookies: dict[str, str] | None = None, with_audio: bool = True) -> Extracted:
+def extract_youtube(
+    url: str,
+    *,
+    cookies: dict[str, str] | None = None,
+    with_audio: bool = True,
+    file_data_key: str | None = None,
+    file_data_timeout: float = 120.0,
+) -> Extracted:
+    """자막 → Gemini `file_data` 직접 인식 → yt-dlp 오디오 전사 순으로 시도한다."""
     video_id = _video_id(url)
     if not video_id:
         return Extracted(media=MEDIA_YOUTUBE, status="FETCH_FAILED",
@@ -481,6 +568,21 @@ def extract_youtube(url: str, *, cookies: dict[str, str] | None = None, with_aud
             site="youtube.com", canonical=f"https://www.youtube.com/watch?v={video_id}",
             complete=True, method=method, meta=meta,
         )
+    # 자막이 없으면 yt-dlp 보다 먼저 영상 자체를 Gemini 로 넘겨 본다(설치 의존 없음).
+    file_data_note = ""
+    if file_data_key or os.getenv("GOOGLE_API_KEY"):
+        body, model = gemini_file_data(url, file_data_key, timeout=file_data_timeout)
+        if body:
+            meta["file_data_model"] = model
+            meta["file_data_uri"] = url
+            return Extracted(
+                media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
+                body=body, published_at=meta.get("published_at") or "", site="youtube.com",
+                canonical=f"https://www.youtube.com/watch?v={video_id}", complete=True,
+                method=f"youtube_file_data({model})",
+                reason="자막이 없어 Gemini 가 영상에서 직접 전사·요약했습니다.", meta=meta,
+            )
+        file_data_note = "Gemini 영상 직접 인식도 실패했습니다(비공개·연령 제한·길이 제한 가능). "
     if with_audio:
         path, err = download_audio(url)
         if path:
@@ -494,6 +596,7 @@ def extract_youtube(url: str, *, cookies: dict[str, str] | None = None, with_aud
         reason = "자막이 없고 오디오 전사도 불가능합니다. " + err
     else:
         reason = "자막이 없습니다."
+    reason = file_data_note + reason
     return Extracted(
         media=MEDIA_YOUTUBE, title=meta.get("title") or f"YouTube {video_id}",
         body="", published_at=meta.get("published_at") or "", site="youtube.com",

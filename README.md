@@ -38,20 +38,45 @@ python -m src.cli ingest https://example.com/article        # 표준 이벤트 J
 python -m src.cli --offline run --event-id EV-ING-ab12cd34  # 캐시 이벤트로 판정(네트워크 없음)
 ```
 
-일반 웹·GitHub·Threads 는 HTML 메타/내장 JSON 에서, YouTube 는 자막(없으면 `yt-dlp` 오디오 →
-Gemini 전사)에서 본문을 모은다. 로그인 벽은 `--cookies` 로 통과를 시도하고, 막히면 크래시 없이
+일반 웹·GitHub·Threads 는 HTML 메타/내장 JSON 에서, YouTube 는 자막(없으면 Gemini `file_data.file_uri`
+로 영상 직접 인식 → `yt-dlp` 오디오 → Gemini 전사)에서 본문을 모은다. 로그인 벽은 `--cookies` 로 통과를 시도하고, 막히면 크래시 없이
 `FETCH_BLOCKED` 로 끝나 "본문을 붙여 넣으라"고 안내한다. 수집 결과는 `data/ingest_cache/` 에
 남아 `--offline` 재현에 그대로 쓰인다. 자세한 표는 [docs/ingest.md](docs/ingest.md).
+
+### 초안함 대화형 수정 (`revise`)
+
+초안 하나를 두고 한 줄 지시를 던지면 AI가 **최신 버전 본문**을 기준으로 고쳐 새 본문을 내고,
+변경 요약과 루브릭 점수 변화(`이전 → 새 점수 (+/−)`)를 함께 돌려준다. 지시·응답·새 버전은
+`state/draft_revisions.jsonl` 에 `instruction` → `response` → `draft` 순서로 append-only로 쌓인다.
+
+```bash
+python -m src.cli revise --list                        # 초안함 목록(버전 수·최신 점수)
+python -m src.cli revise DR-1 "첫 문단을 3문장으로 줄여라"      # 수정 + 재채점 + 점수 변화
+python -m src.cli revise DR-1 --history                # 버전·지시·응답 타임라인
+python -m src.cli revise DR-1 --show 2                 # 2번 버전 본문
+python -m src.cli revise DR-1 --copy 1                 # 1번 버전을 새 버전으로 되살리기
+```
+
+- 스키마는 배포 미니앱(전속 칼럼니스트 데스크, SQLite)과 같다:
+  `seq`·`rev_id`·`draft_id`·`kind`(`draft`/`instruction`/`response`)·`content`·`comment`·`model_used`·`score_json`·`created_at`.
+- 초안은 `state/drafts.json` 에 등록되고(`DR-n`), `outputs/drafts/` 의 옛 마크다운 초안은 처음 볼 때
+  `kind=draft` 1번 버전으로 자동 이관된다.
+- Gemini 키가 없거나 모델이 실패하면 **명확한 오류로 끝나고 이력에는 아무 줄도 쓰지 않는다**.
+  빈 본문(40자 미만)도 거부한다. 이력은 "왜 이렇게 됐나"의 근거라 고치거나 지우지 않는다.
 
 ### 초안 + 루브릭 채점 (글 한 편)
 
 ```bash
 python -m src.cli --offline draft EV-1001 --angle 2      # 결정론 초안 + 2.0.0-calibrated 채점
 python -m src.cli approve EV-1001 --angle 1              # 채택하면 초안까지 자동 작성
-python -m src.cli rubric show                            # 장르·체크박스·가중치 셋팅
+python -m src.cli rubric show --track select             # 트랙별 체크 상태·가중치 셋팅
+python -m src.cli rubric toggle ep_1_concrete_evidence --track write
+python -m src.cli rubric memo "수치는 2024년 이후만 신뢰"
 ```
 
 `config/rubric_config.json`(통과 89.0점, 장르 4종, 소항목 10개 + 재미 4개 분리)이 기준이다.
+체크 목록은 **`선별`(select) / `작성`(write) 두 트랙**으로 나뉜다 — 선별 파이프라인에는 `select`,
+Writer·채점·`revise` 에는 `write` 만 걸리고, 전체 추가 지침(`memo`)만 양쪽에 들어간다.
 체크를 끄면 같은 대분류 안에서 가중치가 합 1.0 으로 재정규화되고, 체크된 항목의 `90_100` 앵커가
 초안 프롬프트에 그대로 들어간다. 비에세이 무근거는 `ep_1` 70점 상한(Cap Rule). 자세한 규칙과
 기존 프리셋·편집지침과의 관계는 [docs/rubric.md](docs/rubric.md).
@@ -171,8 +196,9 @@ python -m src.cli undo    EV-1001                # 마지막 승인/거절 취�
 | `preset list\|use\|show\|create\|edit\|chat` | 프리셋 선택·생성·수정 |
 | `ingest <URL> [--cookies F] [--stt] [--offline]` | URL 한 줄 수집 → 표준 이벤트 JSON + 캐시 |
 | `draft <id> [--angle N] [--genre G]` | 재료 팩으로 초안 작성 + 루브릭 채점 |
+| `revise <DR-n> "지시" \| --history \| --show n \| --copy n \| --list` | 초안함 대화형 수정·버전 이력(`draft_revisions`) |
 | `force <id>` | 침묵(SILENT) 글에 `임의 선별` — 각도·질문 직접 열기(undo 가능) |
-| `rubric show\|use\|toggle\|fun\|prompt\|weights\|eval` | 평가 루브릭 셋팅·채점 |
+| `rubric show\|use\|toggle\|fun\|memo\|prompt\|weights\|promptout\|eval` | 평가 루브릭 셋팅(선별/작성 두 트랙)·채점 |
 | `--offline` | API 키 없이 기준 모델로 실행 |
 | `--model provider:model` | 라이브 모델 지정 (`CCA_MODEL` 환경변수 대체) |
 
@@ -192,7 +218,8 @@ src/
                similarity.py  기발행 원장 문장 유사도(태그 + 한국어 2·3-gram)
                writer.py      초안 프롬프트(루브릭 앵커 주입) + 초안 채점
                prompts.py     전속 칼럼니스트 헌법 + 시스템 프롬프트
-  rubric.py    통합 평가 루브릭 로드·검증·재정규화·채점
+  rubric.py    통합 평가 루브릭 로드·검증·재정규화·채점(선별/작성 두 트랙)
+  drafts.py    초안함 + 초안 대화 이력(draft_revisions)·revise·버전 복사
   pipeline.py  5단계 실행·검증·run 로그
   approval.py  승인/거절/undo 상태 전이
   preset_wizard.py  한 줄 → 프리셋 생성/수정 (부족할 때만 질문)

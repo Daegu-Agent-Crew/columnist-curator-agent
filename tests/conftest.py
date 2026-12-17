@@ -14,6 +14,16 @@ from src.tools.workspace_tools import Workspace
 REPO = Path(__file__).resolve().parent.parent
 
 
+@pytest.fixture(autouse=True)
+def _no_live_api_keys(monkeypatch):
+    """테스트가 실제 Gemini 키를 집어 네트워크로 나가지 않도록 환경변수를 비운다.
+
+    라이브 경로는 api_key 인자를 직접 넘기고 해당 네트워크 함수를 바꿔 끼워 검증한다.
+    """
+    for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """config/·data/ 를 복사한 격리 저장소. 테스트가 원본 상태를 건드리지 않는다."""

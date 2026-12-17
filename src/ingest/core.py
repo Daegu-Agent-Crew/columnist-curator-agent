@@ -204,9 +204,14 @@ def _extract(
     *,
     cookies: dict[str, str] | None = None,
     with_audio: bool = True,
+    api_key: str | None = None,
+    file_data_timeout: float = 120.0,
 ) -> Extracted:
     if media == adapters.MEDIA_YOUTUBE:
-        return adapters.extract_youtube(url, cookies=cookies, with_audio=with_audio)
+        return adapters.extract_youtube(
+            url, cookies=cookies, with_audio=with_audio,
+            file_data_key=api_key, file_data_timeout=file_data_timeout,
+        )
     resp = fetch(url, cookies=cookies)
     if media == adapters.MEDIA_GITHUB:
         return adapters.extract_github(url, resp, cookies=cookies)
@@ -230,6 +235,7 @@ def ingest_url(
     stt: bool = False,
     api_key: str | None = None,
     use_cache: bool = True,
+    file_data_timeout: float = 120.0,
 ) -> IngestResult:
     """URL 한 줄 → 수집 결과(캐시 포함). 네트워크·로그인 벽 실패도 상태값으로 돌려준다."""
     url = (url or "").strip()
@@ -260,7 +266,10 @@ def ingest_url(
             return IngestResult(url=url, media=media, status=FETCH_BLOCKED,
                                 reason=str(exc), fetched_at=_now(), method="cookies", complete=False)
 
-    extracted = _extract(url, media, cookies=cookies, with_audio=with_audio)
+    extracted = _extract(
+        url, media, cookies=cookies, with_audio=with_audio,
+        api_key=api_key, file_data_timeout=file_data_timeout,
+    )
 
     if extracted.needs_stt and extracted.audio_url:
         transcript, model = transcribe_audio(extracted.audio_url, api_key) if stt else ("", "")
