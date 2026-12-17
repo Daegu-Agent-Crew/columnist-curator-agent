@@ -570,8 +570,8 @@
     </div>
 
     <div class="sect">
-      <h2>평가 루브릭 <span class="keyline" id="rubricBadge" style="margin:0"></span></h2>
-      <p class="note">항목마다 <b>선별</b>(글감 판정)과 <b>작성</b>(초안·채점) 중 어디에 쓸지 정합니다. 체크를 끄면 같은 대분류 안에서 비중이 다시 나뉩니다.</p>
+      <h2>평가 기준표 <span class="keyline" id="rubricBadge" style="margin:0"></span></h2>
+      <p class="note">자료를 고를 때와 초안을 쓸 때, 어떤 기준을 적용할지 항목마다 정합니다. 체크를 끄면 같은 대분류 안에서 비중이 다시 나뉩니다.</p>
       <div class="chips" id="rubricGenres"></div>
       <div id="rubricBody" style="margin-top:10px"></div>
       <div id="rubricFun" style="margin-top:6px"></div>
@@ -579,7 +579,7 @@
     </div>
 
     <div class="sect">
-      <h2>기발행 원장</h2>
+      <h2>이미 쓴 글 목록</h2>
       <div class="ledger-list" id="ledgerList"></div>
     </div>
   </section>
@@ -707,14 +707,34 @@
   }
 
   /* ---------- 분류 ---------- */
+  var SILENT_KO = {
+    SILENT_DUPLICATE: { key: 'dup', ko: '이미 쓴 이야기' },
+    SILENT_CONSTITUTION: { key: 'con', ko: '근거 부족·기준 미달' },
+    SILENT_REJECTED: { key: 'rej', ko: '앞으로 뺀 방향' }
+  };
+  function silentOf(it) {
+    return SILENT_KO[String(it.verdict_detail || '')]
+      || (it.near_miss ? SILENT_KO.SILENT_REJECTED : SILENT_KO.SILENT_CONSTITUTION);
+  }
+  function verdictKo(v) {
+    var s = String(v || '');
+    if (s === 'ADOPT') return '글쓰기 자료 준비';
+    if (s === 'FORCED_ADOPT') return '직접 골랐음';
+    if (s === 'INVALIDATED') return '원문 바뀜 · 다시 확인';
+    if (s === 'SILENT') return '근거 부족·기준 미달';
+    if (SILENT_KO[s]) return SILENT_KO[s].ko;
+    return s || '판정';
+  }
   function statusOf(it) {
-    if (it.decision === 'INVALIDATED') return { key: 'invalidated', ko: '정정됨', tone: 'tone-warn' };
+    if (it.decision === 'INVALIDATED') return { key: 'invalidated', ko: '원문 바뀜 · 다시 확인', tone: 'tone-warn' };
     if (it.decision === 'APPROVED') return { key: 'approved', ko: '채택', tone: 'tone-good' };
     if (it.decision === 'REJECTED_TEMP') return { key: 'temp', ko: '보류', tone: 'tone-mute' };
-    if (it.decision === 'REJECTED_PERM') return { key: 'perm', ko: '제외', tone: 'tone-mute' };
-    if (it.verdict === 'SILENT') return { key: 'silent', ko: '침묵', tone: 'tone-mute' };
-    if (it.forced) return { key: 'pending', ko: '임의 선별', tone: '' };
-    return { key: 'pending', ko: '미판정', tone: '' };
+    if (it.decision === 'REJECTED_PERM') return { key: 'perm', ko: '앞으로 빼기', tone: 'tone-mute' };
+    if (it.verdict === 'SILENT') { var s = silentOf(it); return { key: s.key, ko: s.ko, tone: 'tone-mute' }; }
+    if (it.verdict === 'INVALIDATED') return { key: 'invalidated', ko: '원문 바뀜 · 다시 확인', tone: 'tone-warn' };
+    if (it.forced) return { key: 'ready', ko: '직접 골랐음', tone: '' };
+    if (it.verdict === 'ADOPT') return { key: 'ready', ko: '글쓰기 자료 준비', tone: 'tone-good' };
+    return { key: 'pending', ko: '아직 안 봄', tone: '' };
   }
   function isSilent(it) { return it.verdict === 'SILENT' && !it.forced; }
 
@@ -749,28 +769,36 @@
   function rank(it) {
     var st = statusOf(it);
     if (st.key === 'pending') return 0;
-    if (st.key === 'invalidated') return 1;
-    if (st.key === 'temp' || st.key === 'perm') return 2;
-    if (st.key === 'approved') return 3;
-    return 4;
+    if (st.key === 'ready') return 1;
+    if (st.key === 'invalidated') return 2;
+    if (st.key === 'temp' || st.key === 'perm') return 3;
+    if (st.key === 'approved') return 4;
+    return 5;
   }
 
   var FILTERS = [
     ['all', '전체'],
-    ['pending', '미판정'],
-    ['invalidated', '정정됨'],
+    ['pending', '아직 안 봄'],
+    ['ready', '글쓰기 자료 준비'],
     ['approved', '채택'],
-    ['silent', '침묵'],
+    ['dup', '이미 쓴 이야기'],
+    ['con', '근거 부족·기준 미달'],
+    ['rej', '앞으로 뺀 방향'],
     ['temp', '보류'],
-    ['perm', '제외']
+    ['perm', '앞으로 빼기'],
+    ['invalidated', '원문 바뀜']
   ];
   function matchFilter(it, key) {
     if (key === 'all') return true;
+    if (key === 'silent') {
+      var k = statusOf(it).key;
+      return k === 'dup' || k === 'con' || k === 'rej';
+    }
     return statusOf(it).key === key;
   }
   function filterKo(key) {
     for (var i = 0; i < FILTERS.length; i++) if (FILTERS[i][0] === key) return FILTERS[i][1];
-    return '전체';
+    return key === 'silent' ? '건너뛴 글감' : '전체';
   }
 
   function metaHtml(it) {
@@ -833,17 +861,17 @@
     return { angle_id: aid, note: note || '' };
   }
   function angleLabel(it, angleId, note) {
-    if (angleId === 4) return String(note || '내 각도').slice(0, 40) || '내 각도';
+    if (angleId === 4) return String(note || '내 방향').slice(0, 40) || '내 방향';
     var hit = (it.angles || []).filter(function (a) { return Number(a.id) === Number(angleId); })[0];
     return hit ? String(hit.title || '') : '';
   }
 
   function warnHtml(it) {
     if (it.decision !== 'INVALIDATED') return '';
-    var why = it.invalidate_reason || it.reason || '후속 근거로 기존 결론을 다시 검토합니다.';
+    var why = it.invalidate_reason || it.reason || '원문이 바뀌어 이 판정을 다시 확인합니다.';
     var diff = (it.diff || []).map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('');
     return '<div class="warn">' +
-      '<div class="wlab">정정 근거 확인함</div>' +
+      '<div class="wlab">원문이 바뀌었습니다</div>' +
       '<p class="wtext">' + esc(why) + '</p>' +
       (diff ? '<ul>' + diff + '</ul>' : '') +
       '</div>';
@@ -868,19 +896,19 @@
     var open = custOn || !!S.customOpen[eid];
     var custom = '<div class="customwrap">' +
       '<button class="custombtn' + (custOn ? ' on' : '') + '" type="button" data-custom-toggle="' + esc(eid) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-        '<span class="plus">＋</span><span>내 각도 쓰기</span></button>' +
-      (open ? '<input class="customin" type="text" maxlength="200" data-note="' + esc(eid) + '" placeholder="이 글을 어떤 각도로 쓸지 한 줄로" value="' + esc(sel.note || '') + '">' : '') +
+        '<span class="plus">＋</span><span>내 방향 쓰기</span></button>' +
+      (open ? '<input class="customin" type="text" maxlength="200" data-note="' + esc(eid) + '" placeholder="이 글을 어떤 방향으로 쓸지 한 줄로" value="' + esc(sel.note || '') + '">' : '') +
       '</div>';
-    return '<section class="angleblock"><h2 class="ah">어떤 각도로 쓸까요?</h2>' +
+    return '<section class="angleblock"><h2 class="ah">어떤 방향으로 쓸까요?</h2>' +
       '<div class="angles">' + rows + '</div>' + custom + '</section>';
   }
 
   function primaryHtml(it) {
     var eid = it.event_id;
     if (isSilent(it)) {
-      return '<div class="ctazone"><p class="whisper">AI 선별 기준에서 침묵한 글감입니다.' +
+      return '<div class="ctazone"><p class="whisper">AI가 이 글감을 건너뛰었습니다.' +
         (it.reason ? ' <span style="color:var(--ink)">' + esc(it.reason) + '</span>' : '') +
-        '<br>그래도 쓸 만하다면 오른쪽 <b>···</b> 메뉴에서 <b>임의 선별</b>로 각도와 질문을 엽니다.</p></div>';
+        '<br>그래도 쓸 만하다면 오른쪽 <b>···</b> 메뉴에서 <b>직접 고르기</b>로 방향과 질문을 엽니다.</p></div>';
     }
     var drafts = draftsOf(eid);
     if (it.decision === 'APPROVED') {
@@ -892,7 +920,7 @@
         links += '<button class="linkbtn" type="button" data-act="show_draft" data-draft="' + esc(drafts[0].draft_id) + '">초안 보기 · ' + drafts.length + '</button>';
       }
       if (changed) {
-        links += '<button class="linkbtn" type="button" data-act="approve" data-eid="' + esc(eid) + '">이 각도로 다시 채택</button>';
+        links += '<button class="linkbtn" type="button" data-act="approve" data-eid="' + esc(eid) + '">이 방향으로 다시 채택</button>';
       } else if (!drafts.length) {
         links += '<span class="pcaption" style="margin:0">아직 초안이 없습니다</span>';
       }
@@ -902,10 +930,10 @@
         links + '</div>';
     }
     var caption = it.decision === 'INVALIDATED'
-      ? '정정된 근거를 확인한 뒤 다시 채택합니다'
-      : '선택한 각도만 저장합니다 · 초안은 다음 단계';
+      ? '바뀐 원문을 확인한 뒤 다시 채택합니다'
+      : '고른 방향만 저장합니다 · 초안은 다음 단계';
     return '<div class="ctazone">' +
-      '<button class="bigbtn" type="button" data-act="approve" data-eid="' + esc(eid) + '">이 각도 채택</button>' +
+      '<button class="bigbtn" type="button" data-act="approve" data-eid="' + esc(eid) + '">이 방향 채택</button>' +
       '<p class="pcaption">' + esc(caption) + '</p>' +
       '</div>';
   }
@@ -922,7 +950,7 @@
   function claimHtml(c) {
     var st = c.status || 'vague';
     var cls = st === 'verified' ? 'st-verified' : (st === 'unsupported' ? 'st-unsupported' : 'st-vague');
-    var ko = st === 'verified' ? '검증' : (st === 'unsupported' ? '무근거' : '모호');
+    var ko = st === 'verified' ? '원문 확인' : (st === 'unsupported' ? '원문에 없음' : '수치·시기 없음');
     var ev = (c.evidence || []).map(function (i) { return '#' + (Number(i) + 1); }).join(' ');
     return '<div class="claim"><span class="st ' + cls + '">' + ko + '</span>' +
       '<span>' + esc(c.text || '') + (ev ? '<span class="ev">근거 ' + esc(ev) + '</span>' : '') + '</span></div>';
@@ -932,21 +960,21 @@
   function evidenceHtml(it) {
     var html = '';
     if ((it.facts || []).length) {
-      html += '<div class="evsect"><h3 class="evh">자료</h3><ul class="facts">' + it.facts.map(factHtml).join('') + '</ul></div>';
+      html += '<div class="evsect"><h3 class="evh">원문에서 확인한 근거 ' + it.facts.length + '건</h3><ul class="facts">' + it.facts.map(factHtml).join('') + '</ul></div>';
     }
     if ((it.claims || []).length) {
-      html += '<div class="evsect"><h3 class="evh">주장 원장</h3><div class="claims">' + it.claims.map(claimHtml).join('') + '</div></div>';
+      html += '<div class="evsect"><h3 class="evh">원문 대조</h3><div class="claims">' + it.claims.map(claimHtml).join('') + '</div></div>';
     }
     if (it.counterargument && it.counterargument.text) {
       var cov = coverageKo(it.counterargument.coverage);
-      html += '<div class="evsect"><h3 class="evh">반론 커버리지</h3><div class="counter">' +
+      html += '<div class="evsect"><h3 class="evh">반론 반영</h3><div class="counter">' +
         (cov ? '<span class="cov">' + esc(cov) + '</span>' : '') + esc(it.counterargument.text) + '</div></div>';
     }
     if ((it.questions || []).length) {
       html += '<div class="evsect"><h3 class="evh">질문 ' + it.questions.length + '개</h3><ol class="questions">' +
         it.questions.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ol></div>';
     }
-    if (!html) html = '<p class="whisper">이 글감에는 아직 근거·반론 자료가 없습니다.</p>';
+    if (!html) html = '<p class="whisper">이 글감에는 아직 원문에서 확인한 근거와 반론 자료가 없습니다.</p>';
     return html;
   }
 
@@ -955,9 +983,9 @@
     var eid = it.event_id;
     var h = '';
     if (isSilent(it)) {
-      h += '<button class="mitem" type="button" role="menuitem" data-act="force_adopt" data-eid="' + esc(eid) + '">임의 선별</button>';
+      h += '<button class="mitem" type="button" role="menuitem" data-act="force_adopt" data-eid="' + esc(eid) + '">직접 고르기</button>';
     }
-    h += '<button class="mitem danger" type="button" role="menuitem" data-perm-ask="' + esc(eid) + '">영구 제외</button>';
+    h += '<button class="mitem danger" type="button" role="menuitem" data-perm-ask="' + esc(eid) + '">앞으로 빼기</button>';
     h += '<button class="mitem" type="button" role="menuitem" data-act="undo" data-eid="' + esc(eid) + '"' + (it.can_undo ? '' : ' disabled') + '>되돌리기</button>';
     $('#dotsMenu').innerHTML = h;
   }
@@ -970,12 +998,13 @@
     var flags = '';
     var st0 = statusOf(it);
     if (st0.key === 'approved') flags += '<span class="flag">채택</span>';
+    if (st0.key === 'ready' && !it.forced) flags += '<span class="flag">글쓰기 자료 준비</span>';
     if (st0.key === 'temp') flags += '<span class="flag">보류</span>';
-    if (st0.key === 'perm') flags += '<span class="flag">제외</span>';
-    if (st0.key === 'silent') flags += '<span class="flag">침묵</span>';
-    if (it.forced) flags += '<span class="flag forced">임의 선별</span>';
-    if (it.near_miss) flags += '<span class="flag">NEAR MISS</span>';
-    if (it.decision === 'INVALIDATED' && it.invalidated_by) flags += '<span class="flag">정정 ' + esc(it.invalidated_by) + '</span>';
+    if (st0.key === 'perm') flags += '<span class="flag">앞으로 빼기</span>';
+    if (st0.key === 'dup' || st0.key === 'con' || st0.key === 'rej') flags += '<span class="flag">' + esc(st0.ko) + '</span>';
+    if (it.forced) flags += '<span class="flag forced">직접 골랐음</span>';
+    if (it.near_miss && st0.key !== 'rej') flags += '<span class="flag">앞으로 뺀 방향</span>';
+    if (it.decision === 'INVALIDATED' && it.invalidated_by) flags += '<span class="flag">원문 바뀜 ' + esc(it.invalidated_by) + '</span>';
     var openEv = !!S.evidence[it.event_id];
     var prov = [it.source, it.published_at].filter(Boolean).map(esc).join(' · ');
     var body = '<div class="detail">' +
@@ -1113,7 +1142,7 @@
     var box = $('#draftList');
     if (!box) return;
     if (!list.length) {
-      box.innerHTML = '<div class="empty">아직 초안이 없습니다.<br>글감을 열어 각도를 고르고 <b>초안 쓰기</b>를 누르면 여기 쌓입니다.</div>';
+      box.innerHTML = '<div class="empty">아직 초안이 없습니다.<br>글감을 열어 방향을 고르고 <b>초안 쓰기</b>를 누르면 여기 쌓입니다.</div>';
       return;
     }
     box.innerHTML = list.map(draftHtml).join('');
@@ -1231,16 +1260,16 @@
         '<strong>' + esc(e.title) + '</strong>' +
         '<p>' + esc(e.thesis || '') + '</p>' +
         '<p style="font-family:var(--mono);font-size:10px">' + esc((e.tags || []).join(' · ')) + '</p></div>';
-    }).join('') || '<div class="empty">기발행 원장이 비어 있습니다.</div>';
+    }).join('') || '<div class="empty">이미 쓴 글 목록이 비어 있습니다.</div>';
   }
 
   /* ---------- 설정: 루브릭 ---------- */
   function rubricApi(body) {
     return api('api/rubric', { method: 'POST', body: body }).then(function (r) {
       var b = r.body || {};
-      if (r.status !== 200 || !b.ok) { toast(b.error || '루브릭을 저장하지 못했습니다'); return false; }
+      if (r.status !== 200 || !b.ok) { toast(b.error || '평가 기준표를 저장하지 못했습니다'); return false; }
       if (b.rubric && S.data) S.data.rubric = b.rubric;
-      if (b.message) toast(b.message);
+      toast('평가 기준표에 저장했습니다');
       renderRubric();
       return true;
     });
@@ -1248,7 +1277,7 @@
   function useChip(id, track, on) {
     return '<button type="button" class="usechip' + (on ? ' on' : '') + '"' +
       ' data-use-track="' + track + '" data-use-id="' + esc(id) + '"' +
-      ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (track === 'select' ? '선별' : '작성') + '</button>';
+      ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (track === 'select' ? '고르기' : '쓰기') + '</button>';
   }
   function promptPanel(item) {
     return '<div class="rprompt" id="rp-' + esc(item.id) + '" hidden>' +
@@ -1273,7 +1302,7 @@
     var state = d.state || {};
     var c = d.counts || {};
     $('#rubricBadge').textContent = 'v' + d.version + ' · 통과 ' + Number(d.pass_threshold).toFixed(1) +
-      ' · 선별 ' + (c.select || 0) + ' · 작성 ' + (c.write || 0);
+      ' · 고르기 ' + (c.select || 0) + ' · 쓰기 ' + (c.write || 0);
     $('#rubricGenres').innerHTML = (d.genres || []).map(function (g) {
       return '<button type="button" class="genrechip' + (g.key === state.genre ? ' on' : '') + '" data-genre="' + esc(g.key) + '">' +
         esc(g.label) + '</button>';
@@ -1291,7 +1320,7 @@
     $('#rubricFun').innerHTML = '<div class="rgroup"><div class="rgroup-head"><h4>재미 · 스타일</h4><span>점수 미합산</span></div>' + funRows + '</div>';
     $('#rubricMemo').innerHTML = '<div class="memohead"><h4>전체 추가 지침</h4>' +
       '<button class="btn primary" type="button" id="memoSave">저장</button></div>' +
-      '<textarea id="memoInput" maxlength="1200" placeholder="모든 선별·초안에 늘 적용할 규칙 (예: 숫자는 문단 첫 문장에만, 고유명사는 원문 표기 그대로)">' +
+      '<textarea id="memoInput" maxlength="1200" placeholder="자료 고르기와 초안 쓰기에 늘 적용할 규칙 (예: 숫자는 문단 첫 문장에만, 고유명사는 원문 표기 그대로)">' +
       esc(state.memo || '') + '</textarea>';
   }
   function renderSettings() {
@@ -1306,21 +1335,21 @@
     $all('#detailBody .bigbtn, #detailBody .ctazone .linkbtn').forEach(function (b) { b.disabled = on; });
   }
   function angleKo(key) {
-    return (S.data && S.data.angle_styles && S.data.angle_styles[key]) || key || '이 각도';
+    return (S.data && S.data.angle_styles && S.data.angle_styles[key]) || key || '이 방향';
   }
   function actionLabel(action, body, it) {
     var rec = body.record || {};
     if (action === 'approve') {
-      return '채택 저장했습니다' + (rec.angle_id ? ' · 각도 ' + rec.angle_id : '') + ' · 초안은 다음 단계에서';
+      return '채택했습니다' + (rec.angle_id ? ' · 방향 ' + rec.angle_id : '') + ' · 초안은 다음 단계에서';
     }
     var promoted = !!(body.snapshot && body.snapshot.rejected_angles && body.snapshot.rejected_angles[rec.angle_key]);
     if (action === 'reject_temp') {
-      return promoted ? ('보류 · ' + angleKo(rec.angle_key) + '은 2회 거절로 앞으로 제외됩니다')
+      return promoted ? ('보류 · ' + angleKo(rec.angle_key) + '은 두 번 뺐으니 앞으로도 빼 둡니다')
         : '이번 글감만 보류했습니다';
     }
     if (action === 'reject_perm') {
       var silent = it && it.verdict === 'SILENT' && !it.forced;
-      return '영구 제외 · ' + angleKo(rec.angle_key) + (silent ? '' : ' (이 글감은 목록에 남습니다)');
+      return '앞으로 빼기 · ' + angleKo(rec.angle_key) + (silent ? '' : ' (이 글감은 목록에 남습니다)');
     }
     if (action === 'undo') return '직전 판정을 되돌렸습니다';
     return '반영했습니다';
@@ -1360,8 +1389,8 @@
     api('api/decide', { method: 'POST', body: { event_id: eid, action: 'force_adopt' } }).then(function (r) {
       var b = r.body || {};
       setBusy(false);
-      if (r.status !== 200 || !b.ok) { toast(b.error || '임의 선별을 하지 못했습니다'); return; }
-      toast('임의 선별 — 각도와 질문을 열었습니다');
+      if (r.status !== 200 || !b.ok) { toast(b.error || '직접 고르지 못했습니다'); return; }
+      toast('직접 골랐습니다 — 방향과 질문을 열었습니다');
       reload().then(function () { if (S.view === 'detail') renderDetail(); });
     });
   }
@@ -1424,7 +1453,7 @@
     var r = S.result;
     var jump = '';
     if (r.event_id) jump = '<div style="margin-top:10px"><button class="btn" type="button" data-jump="' + esc(r.event_id) + '">글감 열기 →</button></div>';
-    else if (r.silentJump) jump = '<div style="margin-top:10px"><button class="btn" type="button" data-jumpsilent="1">침묵 글감 보기 →</button></div>';
+    else if (r.silentJump) jump = '<div style="margin-top:10px"><button class="btn" type="button" data-jumpsilent="1">건너뛴 글감 보기 →</button></div>';
     box.innerHTML = '<div class="result ' + esc(r.kind || 'silent') + '">' +
       '<div class="rhead">' + esc(r.head) + '</div>' +
       '<div>' + esc(r.text) + '</div>' +
@@ -1450,7 +1479,7 @@
     var btn = $('#analyzeBtn');
     btn.disabled = true;
     btn.textContent = '분석 중…';
-    S.result = { kind: 'silent', head: '분석 중', text: '게이트 검사 → AI 분석을 진행합니다.', meta: '' };
+    S.result = { kind: 'silent', head: '분석 중', text: '1차 검사 → AI 분석을 진행합니다.', meta: '' };
     renderAnalyzeResult();
     api('api/analyze', { method: 'POST', body: payload }).then(function (r) {
       S.analyzing = false;
@@ -1482,16 +1511,16 @@
       if (b.blocked) {
         S.result = {
           kind: 'silent',
-          head: '침묵 · 게이트 차단 · ' + (b.event_id || ''),
+          head: '건너뜀 · 1차 검사에서 걸림 · ' + (b.event_id || ''),
           text: b.message || '',
-          meta: '게이트: ' + ((b.item && b.item.gate) || 'phase1'),
+          meta: '검사: ' + (((b.item && b.item.gate) || 'phase1') === 'phase1' ? '1차' : '2차'),
           silentJump: true
         };
       } else {
         var fetchBit = b.fetch && b.fetch.method ? ' · 수집 ' + b.fetch.method : '';
         S.result = {
           kind: (b.verdict === 'ADOPT' ? 'adopt' : 'silent'),
-          head: (b.verdict || 'ADOPT') + ' · ' + (b.verdict_detail || '') + ' · ' + (b.event_id || ''),
+          head: verdictKo(b.verdict_detail || b.verdict) + ' · ' + (b.event_id || ''),
           text: b.message || '',
           meta: '모델 ' + (b.model_used || '-') + fetchBit,
           event_id: b.event_id || null
@@ -1612,8 +1641,8 @@
     if ((hit = t.closest && t.closest('[data-perm-ask]'))) {
       var peid = hit.dataset.permAsk;
       var menu = $('#dotsMenu');
-      menu.innerHTML = '<div class="mconfirm"><p>이 글감을 <b>영구 제외</b>할까요? 같은 각도의 앞으로의 유입도 침묵합니다.</p>' +
-        '<div class="mbtns"><button class="btn primary" type="button" data-act="reject_perm" data-eid="' + esc(peid) + '">영구 제외</button>' +
+      menu.innerHTML = '<div class="mconfirm"><p>이 글감을 <b>앞으로 빼 둘까요</b>? 같은 방향의 새 글감도 다시 권하지 않습니다.</p>' +
+        '<div class="mbtns"><button class="btn primary" type="button" data-act="reject_perm" data-eid="' + esc(peid) + '">앞으로 빼기</button>' +
         '<button class="btn ghost" type="button" data-perm-cancel="1">취소</button></div></div>';
       return;
     }
