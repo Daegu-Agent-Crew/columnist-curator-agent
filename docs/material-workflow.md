@@ -77,7 +77,7 @@ python -m src.materials_replay --output runs/materials-demo
 - 유지: 수집기, SQLite, 설정과 평가 기준표, 채택/거절/undo, 초안 작성·수정, 명시적 발행 동작.
 - 신규: `materials.py` Deep Agents 분석, 비동기 작업/취소/조회, 전체 읽기·출처 위치 검사, 자료와 제안 분리, 분석 기록, 새 경로 재현 스크립트.
 - 이전 `/api/analyze`와 `src.cli replay`는 호환성 때문에 남아 있다. 앞 3,500자 선별과 고정된 칼럼 규칙을 쓰는 **이전 경로**이며 새 브라우저 분석 경로와 동일하지 않다. 제출 시 두 경로의 결과를 혼용하지 않는다.
-- 기존 `docs/submission-guide.md/.pdf`는 과거 버전 설명이다. 현재 코드의 제출 설명서로 그대로 쓰지 않는다.
+- 제출 설명서 `docs/submission-guide.md/.pdf`(8쪽)는 2026-12-19 PC 버전 화면과 새 경로를 기준으로 갱신했다. 대회 제출물의 수치는 이 설명서와 `runs/materials-demo/replay.json`을 따른다.
 
 ## 알려진 한계와 제출 전 준비
 

@@ -1,36 +1,33 @@
-> **과거 버전 설명서입니다.** 현재 미니앱은 전체 자료를 읽는 Deep Agents 경로로 개편됐습니다.
-> 아래 8쪽 문서와 기존 PDF를 최신 제출본으로 사용하지 마세요. 현재 구현과 한계는 [material-workflow.md](material-workflow.md)를 확인하세요.
-
-# Constitutional Curator — 제출 설명서 (8쪽)
+# 칼럼니스트 데스크 — 제출 설명서 (8쪽)
 
 > **2026 LangChain Personal Agent Hackathon** 출품 설명서 · A4 8쪽
-> 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · 커밋 `1ca220f` · MIT License · 2026-12-17
+> 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · `main` @ `58082a9` · MIT License · 2026-12-19
 > 같은 내용의 PDF: [`docs/submission-guide.pdf`](submission-guide.pdf)
 >
-> 이 문서의 수치·판정·화면은 커밋 `1ca220f`를 실제로 실행해 얻었다. 2026-12-17에 `pytest -o addopts="" -q`로 **192 passed**(13개 파일), `replay --scenario all --offline`으로 **판정 7건**을 다시 확인했다.
+> 이 문서의 수치·판정·화면은 2026-12-19 `main` 커밋 `58082a9`에서 실제로 실행해 얻었다. `pytest -q`로 **333 passed**(테스트 파일 27개), `python -m src.materials_replay --output runs/materials-demo`로 **전체 자료 시나리오 7개**, `python -m src.cli replay --scenario all --offline`으로 **판정 7건**을 다시 확인했다. 화면은 시연용 시드와 합성 인터뷰, 결정론 대체 모델로 캡처했다 — 라이브 AI 판단 품질의 증거가 아니다.
 
 ---
 
 ## 1쪽 · 표지 — 한 줄 정의
 
-# Constitutional Curator
+# 칼럼니스트 데스크
 
-**대필 대신 엄격한 선별·반론·질문 3개만 남기는 전속 칼럼니스트 비서**
+**Constitutional Curator** — 긴 자료를 끝까지 읽고, 내 기준으로 고르게 하고, 문장은 내가 쓴다
 
-| 192 | 7 | 1분 |
+| 333 | 7 + 7 | 1분 |
 |---|---|---|
-| pytest passed · 13개 테스트 파일 | 실제 Gemini 라이브 판정 · 채택 3 · 침묵 3 · 무효 1 | 키 없이 5대 시나리오 · `replay --offline` |
+| pytest passed · 테스트 파일 27개 | 키 없이 오프라인 재현 · CLI 판정 7건 · 전체 자료 시나리오 7개 | 클론 → 설치 → pytest · `materials_replay` |
 
-**1분 재현 — 그대로 세 줄**
+**1분 재현 — 그대로 네 줄**
 
 ```bash
 git clone https://github.com/Daegu-Agent-Crew/columnist-curator-agent && cd columnist-curator-agent
 pip install -e ".[dev,miniapp]"
-pytest -q && python -m src.cli replay --scenario all --offline
+pytest -q && python -m src.materials_replay --output runs/materials-demo
+python mini_app/app.py        # http://127.0.0.1:5055/  (설정에서 Gemini 키 저장)
 ```
 
-같은 명령이 5대 시나리오 7건을 다시 냅니다 — 키도, 네트워크도 없이.
-웹 UI는 `python mini_app/app.py` → `http://127.0.0.1:5055`
+같은 명령이 333개 테스트와 전체 자료 시나리오 7개를 다시 냅니다 — API 키도, 네트워크도 없이.
 
 ---
 
@@ -38,151 +35,158 @@ pytest -q && python -m src.cli replay --scenario all --offline
 
 | 배점 | 무엇을 했나 | 증거 위치 |
 |---|---|---|
-| **실제 유용성** 30 | 하루 한 화면에서 글감 고르기 → 각도 채택 → 초안. 같은 엔진의 CLI 11계열. | p3 화면 · `mini_app/app.py` |
-| **판단 정확성·침묵** 25 | 모델 호출 전 코드 게이트, `verified` 주장 원문 대조, 침묵엔 사유 한 줄. | p4 · `src/gates/pre_filter.py` |
-| **작업 완수·재현성** 20 | 키 없이 `--offline` 리플레이로 라이브와 같은 7건 판정. 192 passed. | p6 · `runs/20261216-live.jsonl` |
-| **개인화** 15 | `persona.yaml` 한 줄로 각도·질문 재생성. 루브릭 선별/작성 두 트랙. | p5 · `config/persona.yaml` |
-| **통제·추적** 10 | 단건↔영구 거절 이원화, `undo`, 정정 시 승인 자동 무효. append-only 원장. | p6 · `state/history.jsonl` |
+| **실제 유용성** 30 | 긴 글을 구간별로 끝까지 읽어 **자료 요약 · 원문 재료 · 글쓰기 제안**을 만들고, 방향 채택 → 초안 → 다시 쓰기 → 발행까지 한 화면에서 이어진다. | p3–4 · `mini_app/index.html` · `src/agent/materials.py` |
+| **판단 정확성** 25 | 인용 위치와 수치를 원문과 코드로 대조하고, **AI 제안을 원문·사실과 분리**한다. 같은 원문 재입력은 모델 호출 0회, 사용자 보류·제외는 유지한다. | p4 · `src/agent/materials.py` · `tests/test_material_reader.py` |
+| **작업 완수·재현성** 20 | Deep Agents가 **구간별 원문과 사용자 기준을 실제 도구로 읽고** 완독 여부를 검사한다. 키 없이 오프라인 재현 7+7개, 333 passed. | p6 · p7 · `runs/materials-demo/replay.json` |
+| **개인화** 15 | 독자층·톤·**평가 기준표 고르기/쓰기 두 트랙**·유머·펀치라인·추가 지침이 읽기 도구와 초안에 들어간다. 독자 한 줄을 바꾸면 제안이 달라진다. | p5 · `mini_app/README.md` · `runs/materials-demo/replay.json` |
+| **통제·추적** 10 | 승인·보류·되돌리기·앞으로 빼기, **원문 정정 시 승인 무효**, 분석 중 상태 변경 보호, 실행 기록 JSON 내려받기. | p6 · `mini_app/material_routes.py` · `docs/material-workflow.md` |
 
-> “이 글이 좋은지는 내가 정한다.
-> 기계는 재료를 장전하거나, 조용히 침묵할 뿐이다.”
+> “읽고 제안하는 건 기계가, **고르고 발행하는 건 사람이 한다.**”
 
-표의 증거 위치는 저장소 파일과 이 설명서 쪽수입니다. 모든 수치·화면은 커밋 `1ca220f`를 실제로 실행해 얻었습니다.
-
----
-
-## 3쪽 · 실제 유용성 30 — 고르고, 각도를 정하고, 문장은 내가 쓴다
-
-| 글감 목록 | 글감 상세 |
-|---|---|
-| ![글감 목록](images/submission/list.png) | ![정정된 글감 상세와 이 각도 채택](images/submission/detail-invalidated.png) |
-
-- **① 글감 목록** — 상태 필터 하나, `＋ URL로 글감 추가` 한 줄. 카드에는 메타 라벨·제목·`›`만 둔다.
-- **② 글감 상세** — 정정 경고는 접지 않고, 라디오로 각도, 주 버튼은 `이 각도 채택` 하나.
-
-Flask 단독 실행, 커밋 `1ca220f`의 화면을 390×844로 캡처. 채택하면 재료 팩이 `outputs/ready/*.json`으로 글쓰기 슬롯에 꽂힙니다 — 대필은 없습니다.
+모든 쪽의 증거 위치는 저장소 파일과 이 설명서 쪽수입니다.
 
 ---
 
-## 4쪽 · 판단 정확성과 침묵 25 — 말하기 전에 코드가 먼저 막는다
+## 3쪽 · 실제 유용성 30 — 첫 화면에서 긴 자료 읽기까지
 
-기준에 못 미치면 팩을 만들지 않습니다. 왜 안 만들었는지는 한 줄로 남깁니다.
+**현황 → 글감 → 자료 요약 → 제안 → 채택**
 
-**산출물 0건, 사유 한 줄.**
+![첫 화면](images/submission/desk.png)
+
+**① 첫 화면** — 현황 3장(분석할 글감·발행 대기·발행한 글), 탭(글감·초안·발행), `＋ 글감 추가`를 펼치면 URL 한 줄과 한 줄 요청. ‘분석 대기’는 GeekNews 자동 수집(매일 07:00 KST)으로 들어온 글감입니다.
+
+![글감 상세](images/submission/detail-material.png)
+
+**② 글감 상세** — 자료 요약(수집 원문 6,152자), 원문에서 추출한 재료 5개(첫 항목을 펼치면 원문 인용과 인용 위치 확인), AI의 글쓰기 제안 3개, 주 버튼은 `이 방향 채택` 하나.
+
+- **한 흐름으로 이어진다** — 채택한 방향으로 `초안 쓰기` → 초안에서 수정 요청 한 줄로 `다시 쓰기` → `GitHub Pages에 발행`. 발행한 글은 발행 탭에서 검색하고 원래 초안을 연다(p6).
+- **수집의 두 문** — URL·본문 직접 추가, 또는 설정의 글감 출처에서 GeekNews를 켜 두면 새 자료가 `분석 대기`로 목록에 붙는다. `수집 자료 분석` 한 번이면 같은 흐름에 들어온다.
+
+---
+
+## 4쪽 · 판단 정확성 25 — 원문과 AI 제안을 섞지 않는다
+
+**근거는 코드가 대조하고, 제안은 따로 둔다**
+
+![AI의 글쓰기 제안](images/submission/detail-suggestions.png)
+
+**③ AI의 글쓰기 제안** — 제안마다 연결된 재료 번호와 ‘더할 것’을 함께 보여 주고, 채택 전에는 초안을 쓰지 않는다. 아래로 **수집한 본문 전체 보기 · AI와 자료 보강 · 내 기준에 따른 평가 · 분석 기록**이 접혀 있다.
 
 | | |
 |---|---|
-| **중복** | 기발행 원장과 태그·한국어 2·3-gram 유사도 0.47 → `SILENT_DUPLICATE` |
-| **거절 각도** | 영구 거절한 각도가 다시 들어오면 `near_miss`만 남기고 침묵 |
-| **실증 없음** | 수치·시기가 없는 글은 모델을 부르기 전에 차단 |
-| **진실** | `verified` 주장의 수치가 원문에 없으면 팩 거부 — fail-closed |
-| **입구** | URL은 http/https만. 내부망·metadata·리다이렉트 차단, 쿠키는 호스트 일치만 |
+| **원문 대조** | 인용 위치를 수집한 원문 전체에서 찾고(공백·줄바꿈 정규화), 내용의 수치가 인용 구절에 없으면 `확인 필요`로 표시한다. |
+| **재입력·보류** | 같은 원문을 다시 넣으면 모델 호출 없이 기존 결과를 돌려주고(시나리오 02), 사용자가 보류한 자료·제외 키워드·뺀 방향은 새 제안을 만들지 않는다(05). |
+| **제안 분리** | AI 답변은 ‘AI 제안’으로만 보관하고 출처·인용·사실로 등록하지 않는다. `자료에 추가`를 눌러야 다음 초안에 들어간다. |
 
-**판정은 다섯 가지**
+![AI와 자료 보강](images/submission/enrichment.png)
 
-- 🟢 **ADOPT** — 재료 팩 생성
-- ⚪ **SILENT_DUPLICATE** — 논점 중복
-- 🚫 **SILENT_CONSTITUTION** — 실증·헌법 미달
-- 🚫 **SILENT_REJECTED** — 거절 각도 재유입
-- 🟡 **INVALIDATED** — 정정으로 승인 무효
-
-산출물 0건이면 사유는 언제나 로그 한 줄.
+**④ AI와 자료 보강** — 현재 원문과 선택한 방향으로 대화한다. 인터넷 검색은 하지 않고, 추가한 본문·경험은 원문과 분리해 후보로 보관한 뒤 `자료에 추가`(초안이 있으면 `초안에 반영`)를 고른다.
 
 ---
 
-## 5쪽 · 개인화 15 — 한 줄만 바꿔도 각도와 질문이 달라진다
+## 5쪽 · 개인화 15 — 기준표 두 트랙과 스타일 검토
 
-```yaml
-# 전 — 프리셋 값
-audience: null            # "현업 개발자·기획자"
-# 후 — 이 한 줄만 바꿈
-audience: "AI 자동화로 부업하는 비전공 실무자"
-```
+**한 줄만 바꿔도 제안과 문장이 달라진다**
 
-- 전 · 각도 3 — “AI 자동화로 **일하는 1인 개발자·기획자**가 내일 바로 쓰는 판단 문장으로 닫는다.”
-- 후 · 각도 3 — “AI 자동화로 **부업하는 비전공 실무자**가 내일 바로 쓰는 판단 문장으로 닫는다.”
-
-| 설정 한 화면 | 초안 수정 |
+| 독자층 — 전 | 독자층 — 이 한 줄만 바꿈 |
 |---|---|
-| ![설정 화면의 Gemini 키와 루브릭 두 트랙](images/submission/settings.png) | ![초안 대화형 수정 기록](images/submission/draft-revise.png) |
+| “AI 자동화로 일하는 **1인 개발자·기획자**”<br>제안 1 · “…1인 개발자·기획자의 실제 작업 경험을 글로 제안한다.” | “AI 자동화로 부업하는 **비전공 실무자**”<br>제안 1 · “…비전공 실무자의 실제 작업 경험을 글로 제안한다.” |
 
-- **설정 한 화면** — Gemini 키와 루브릭 `2.0.0-calibrated`(통과 89.0 · 선별 10 · 작성 10). 항목마다 **선별**/​**작성** 두 트랙을 따로 켜고 끈다.
-- **초안 수정** — “더 쉽게” 한 줄에 응답과 새 버전(`PASS 90.3 → 90.7`). 지시·버전·점수가 `draft_revisions.jsonl`에 그대로 남는다.
+![스타일 검토와 출처·짧은 인용](images/submission/draft-style-review.png)
 
----
+**⑤ 스타일 검토와 출처·짧은 인용** — 쓰기 트랙에서 켠 유머·펀치라인을 별도 AI 검토가 본문 문장으로 대조하고, 부족하면 한 번 보완한다. 출처·짧은 인용 토글은 AI 호출 없이 화면·복사·발행에만 붙는다.
 
-## 6쪽 · 5대 재현 시나리오 · 통제와 추적 10 — 키 없이도 같은 판정이 나온다
+![평가 기준표](images/submission/settings-rubric.png)
 
-| 회차 | 입력 | 판정 | 왜 그렇게 됐나 |
-|---|---|---|---|
-| **S1** | EV-1001 · METR 개발자 RCT | 🟢 ADOPT | verified 3건 · 반론 다룸 · 각도 3+질문 3 → `PACK-EV-1001` |
-| **S2** | EV-1002 · 구조 통제 칼럼 | ⚪ SILENT_DUPLICATE | 기발행 `PUB-001`과 유사도 0.47 → 산출물 0건 |
-| **S3** | EV-1003 · 코닥 칼럼 | 🚫 SILENT_CONSTITUTION | 실증 없음(수치·시기) → 모델 호출 전 차단 |
-| **S4** | EV-1001-C1 · METR 정정 | 🟡 INVALIDATED | `source_hash` 불일치 → diff 4건 + 재승인 |
-| **S5** | EV-2001 → 2002 → 2003 | 🚫 SILENT_REJECTED | 단건 1/2 → 2/2 승격 → `undo` 뒤 같은 기사 PROCEED |
-
-**되돌릴 수 있고, 기록은 남는다**
-
-- **거절 이원화** — 한 번은 그 기사만 격리(1/2). 같은 각도 두 번이면 전역 규칙으로 승격(2/2).
-- **undo** — 마지막 결정을 취소하면 학습 표본에서도 빠진다. `state/history.jsonl`이 유일한 원장.
-- **정정 무효** — 승인에 `source_hash`를 묶어 두어, 원문이 바뀌면 `INVALIDATED`와 diff 4건. 재승인은 사람.
-
-라이브 7건(2026-12-16 Gemini 실키)과 키 없는 리플레이(2026-12-17)가 같은 판정·같은 산출물을 냈습니다.
+**⑥ 평가 기준표** — 항목마다 `고르기`/`쓰기` 두 트랙을 따로 켜고 끈다. 끄면 같은 대분류 안에서 비중이 다시 나뉘고, 유머·펀치라인은 점수와 분리된 별도 스타일 항목이다. 설정의 글감 출처와 GitHub 발행도 같은 화면에서 관리한다.
 
 ---
 
-## 7쪽 · 부록 A — 기술 근거: 설계는 어느 파일에 있는가
+## 6쪽 · 작업 완수·재현성 20 · 통제·추적 10 — 키 없이 같은 흐름이 돈다
+
+**구간별 완독을 검사하고, 정정과 되돌리기를 기록한다**
+
+![평가와 분석 기록](images/submission/detail-record.png)
+
+**⑦ 평가 · 분석 기록** — 읽은 범위 6,152자, Deep Agents **2/2구간**, 사용한 도구 `read_editorial_context` · `read_source_chunks`, 실행 기록 JSON 내려받기.
+
+| # | 오프라인 시나리오 7개 | 결과 — `runs/materials-demo/replay.json` |
+|---|---|---|
+| 01 | 전체 자료 분석과 제안 | 도구 2회(`read_editorial_context` · `read_source_chunks`) → 제안 |
+| 02 | 같은 자료 재입력 | 모델 호출 없음 · 기존 자료를 엶 |
+| 03 | 독자층 변경 후 개인화 | 제안 문구가 바뀜 |
+| 04 | 기준 미충족 | 보류 — 요약·재료는 보존 |
+| 05 | 사용자 보류 | 새 제안 없음 |
+| 06 | 보류 되돌리기 | 다시 제안 |
+| 07 | 원문 정정 | 이전 승인 무효(5,185자 → 5,224자) |
+
+![발행 탭](images/submission/publications.png)
+
+**⑧ 발행 탭** — 실제 발행 기록을 제목·본문으로 검색하고 원래 초안을 연다. 같은 버전은 `발행 완료`로 잠긴다.
+
+| | |
+|---|---|
+| **취소·충돌** | 분석 취소는 결과를 저장하지 않고, 분석 중 설정·자료가 바뀌면 덮어쓰지 않고 알린다. |
+| **정정 무효** | 원문 해시를 승인에 묶어, 원문이 바뀌면 `INVALIDATED`와 바뀐 항목을 함께 보여 준다. 재승인은 사람. |
+| **되돌리기** | 보류·앞으로 빼기를 `undo`로 되돌리면 학습 표본에서도 빠진다. 기존 CLI는 `replay --scenario all --offline`으로 판정 7건(채택 3 · 침묵 3 · 무효 1). |
+
+---
+
+## 7쪽 · 부록 A — 기술 근거: 파일 대응표와 실행 명령
+
+실제 실행 경로 — `/api/materials/analyze` → Deep Agents가 `read_editorial_context` · `read_source_chunks`로 기준과 전 구간을 읽기 → 인용 위치·수치·활성 기준 대조 → SQLite 저장 → 사용자가 채택·초안·발행.
 
 | 경로 | 역할 |
 |---|---|
-| `src/gates/` | Phase 1 코드 게이트 — 중복 · 거절 각도 · 실증 없음 · 클리셰 · 원장 유사도 |
-| `src/agent/` | `create_deep_agent` · `AgentOutput` · 헌법 프롬프트 · 라이브/기준 모델 |
-| `src/tools/` | 읽기 도구 4종 — 원문 · 기발행 원장 · 거절 각도 · 페르소나. 쓰기 도구 없음 |
-| `src/pipeline.py` · `pack.py` | 검증(`validate_pack`)과 재료 팩 `outputs/ready/` |
-| `src/approval.py` · `store.py` | 승인 · 거절 · `undo`, append-only 원장과 파생 상태 |
-| `src/rubric.py` · `drafts.py` | 루브릭 두 트랙, 초안 · 대화형 수정 |
-| `src/ingest/` | URL 수집 — 웹 · GitHub · Threads · YouTube, 캐시, SSRF/쿠키 |
-| `mini_app/` | 전속 칼럼니스트 데스크 (Flask + SQLite) |
-| `config/` · `data/` · `runs/` · `state/` | 헌법 · 프리셋 · 루브릭 / 이벤트 · 기발행 원장 / 판정 로그 / 승인 원장 |
-
-**키 없이 같은 결과 — `replay --offline`**
-LLM 자리에 같은 도구를 쓰는 결정론적 기준 모델을 꽂습니다. 그래프 · 도구 · 스키마 · 게이트 · 승인 흐름은 그대로.
+| `src/agent/materials.py` | 실제 `create_deep_agent` 그래프 — 읽기 도구 2개(원문 구간 · 편집 기준), 구간 완독 검사, 인용 위치 확인 |
+| `src/agent/material_reference.py` | 오프라인 재현용 결정론 모델(라이브 아님)과 합성 시나리오 |
+| `src/materials_replay.py` | 전체 자료 시나리오 7개를 격리한 SQLite에서 실행 |
+| `mini_app/app.py` · `material_routes.py` · `enrichment.py` | Flask + SQLite — 비동기 분석·취소·실행 기록, 자료 보강 대화, 초안 버전, 발행 상태 |
+| `mini_app/index.html` | PC·모바일·다크 모드 화면 — 현황·탭·목록 20개 페이지, 채택·다시 쓰기·스타일 검토 |
+| `src/ingest/` | URL 수집 — 웹 · GitHub · Threads · YouTube · GeekNews |
+| `src/gates/` · `src/pipeline.py` | 기존 CLI 경로의 코드 게이트와 재료 팩(새 브라우저 경로와 별개) |
+| `config/` · `data/` · `runs/` | 기준표·출처 / 예시 이벤트 / 실행 기록 |
 
 ```bash
-python -m src.cli replay --scenario all --offline
-#  → 판정 7건 (채택 3 · 침묵 3 · 무효 1) · runs/<run_id>.jsonl
-
-cp .env.example .env      # GOOGLE_API_KEY=...  → 라이브 판정
-python mini_app/app.py    # http://127.0.0.1:5055
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,miniapp]"
+pytest -q                                                    # 333 passed
+python -m src.materials_replay --output runs/materials-demo  # 시나리오 7개
+python -m src.cli replay --scenario all --offline            # 판정 7건
+python mini_app/app.py                                       # http://127.0.0.1:5055/
 ```
+
+오프라인 재현은 같은 도구·스키마·저장·통제 경로를 그대로 실행하되, LLM 자리에 결정론 기준 모델을 꽂습니다. 그래서 키 없이 같은 판정이 나오지만, 라이브 AI의 판단 품질을 입증하는 기록으로 쓰지 않습니다. 라이브 실행 기록은 상세 화면의 **분석 기록 → 실행 기록 JSON 내려받기**로 내보냅니다.
 
 ---
 
-## 8쪽 · 부록 B — 한계와 출처
+## 8쪽 · 부록 B — 한계와 출처 · 운영진 체크리스트
 
 | | |
 |---|---|
-| **수집** | 실시간 RSS 대신 로컬 이벤트 스트림 재생. 앞단에 cron·웹훅만 붙이면 확장. |
-| **린터** | 한국어 실명·수치 린터는 정규식 1차 필터. 문맥 판정은 Claim Ledger가 맡음. |
-| **기준 모델** | 오프라인 판단은 `evidence_refs` 표기 기반(재현용). 라이브는 원문을 읽고 판정. |
-| **합성 데이터** | S3·S5 보조 기사는 `synthetic: true`. S1·S2·S4는 공개 자료 근거. |
-| **모델** | 무료 티어 일일 20건이 차면 429. 폴백 체인(`CCA_MODEL_CHAIN`)과 실측표를 둠. |
+| **범위** | “전체”는 **수집된 텍스트 전체**(한 자료 120,000자까지). 원본 페이지·영상의 모든 내용을 보장하지 않는다. |
+| **시각** | 자막 발화 시각은 보존하지 않아 타임스탬프 이동을 제공하지 않는다. 추정 시각을 만들지 않는다. |
+| **검증** | 인용 위치·숫자 일치 확인은 외부 사실 검증이 아니다. 스타일 검토는 AI의 정성적 판단이다. |
+| **보강** | 보강 대화에는 자율 웹 검색이 없다. AI 제안은 자동으로 사실·출처가 되지 않는다. |
+| **중단·발행** | 실행 중 작업은 서버 재시작 후 이어받지 못한다(완료 결과·기록은 SQLite에 남음). 발행 성공은 GitHub 쓰기·git push 기준이며 Pages 배포 완료 시점은 별도다. GeekNews가 403을 반환하면 요약만 유지하고 한계를 표시한다. |
 
 **증거 문서**
 
 | 파일 | 내용 |
 |---|---|
-| `runs/20261216-live.jsonl` | 실제 Gemini 라이브 판정 7건 (도구 호출 · 게이트 · 사유) |
-| `docs/design_map.md` · `rubric.md` | 설계→코드 대응표 · 루브릭 2.0.0-calibrated 두 트랙 |
-| `docs/model-bench.md` · `ingest.md` | Gemini 모델 실측표 · URL 수집 경로와 상태값 |
-| `data/README.md` · `mini_app/README.md` | 재현용 데이터 명세 · 합성 표시 / 미니앱 라우트 |
+| `runs/materials-demo/replay.json` | 전체 자료 시나리오 7개 — 합성 자료·결정론 모델 |
+| `runs/20261216-live.jsonl` | 실제 Gemini 라이브 판정 7건(기존 CLI 경로) |
+| `docs/material-workflow.md` | 분석 구조 · 자료 보강 · 초안 이력 · 검증 범위 |
+| `docs/miniapp-release-2026-12-19.md` | 이번 업데이트 변경 목록 |
+| `mini_app/README.md` | 실행 · 화면별 기능 · 환경변수 · 한계 |
 
 **운영진 체크리스트**
 
-- [ ] `pytest -q` → 192 passed
-- [ ] `replay --scenario all --offline` → 판정 7건, 산출물 3개
-- [ ] `python mini_app/app.py` → 글감 목록·상세·초안·설정
+- [ ] `pytest -q` → 333 passed
+- [ ] `python -m src.materials_replay --output runs/materials-demo` → 시나리오 7개
+- [ ] `python -m src.cli replay --scenario all --offline` → 판정 7건
+- [ ] `python mini_app/app.py` → http://127.0.0.1:5055/ 현황 · 글감 · 초안 · 발행 · 설정
 
 ---
 
-`github.com/Daegu-Agent-Crew/columnist-curator-agent` · 커밋 `1ca220f` · MIT License · 2026-12-17
+`github.com/Daegu-Agent-Crew/columnist-curator-agent` · `main` @ `58082a9` · MIT License · 2026-12-19 · 화면: 시연용 시드 + 합성 인터뷰 + 결정론 대체 모델로 캡처
