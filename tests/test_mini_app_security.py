@@ -335,3 +335,65 @@ def test_keycheck_runs_no_external_commands(client, mini, monkeypatch):
     assert data["env_present"] is True
     assert "env-secret" not in json.dumps(data)
     assert not any(k.startswith("vault") for k in data)
+
+
+def test_keycheck_verify_without_key_does_not_call_network(client, mini, monkeypatch):
+    def _boom(*_a, **_kw):
+        raise AssertionError("empty keycheck must not call network")
+
+    monkeypatch.setattr(mini.requests, "get", _boom)
+    res = client.post("/api/keycheck")
+    data = res.get_json()
+    assert res.status_code == 200 and data["ok"] is True
+    assert data["valid"] is None and data["status"] == "missing"
+
+
+def test_keycheck_verify_rejects_short_key_without_network(client, mini, monkeypatch):
+    def _boom(*_a, **_kw):
+        raise AssertionError("malformed key must not call network")
+
+    monkeypatch.setattr(mini.requests, "get", _boom)
+    res = client.post("/api/keycheck", headers={"X-Gemini-Key": "abc"})
+    data = res.get_json()
+    assert res.status_code == 200 and data["valid"] is False and data["status"] == "invalid"
+    assert "abc" not in json.dumps(data)
+
+
+def test_keycheck_verify_uses_models_endpoint_and_never_returns_key(client, mini, monkeypatch):
+    seen = {}
+
+    class Resp:
+        status_code = 200
+
+    def fake_get(url, **kwargs):
+        seen["url"] = url
+        seen["kwargs"] = kwargs
+        return Resp()
+
+    monkeypatch.setattr(mini.requests, "get", fake_get)
+    secret = "AIza-very-secret-key-1234567890"
+    res = client.post("/api/keycheck", headers={"X-Gemini-Key": secret})
+    data = res.get_json()
+    assert res.status_code == 200 and data["ok"] is True
+    assert data["valid"] is True and data["status"] == "valid"
+    assert secret not in json.dumps(data)
+    assert secret not in seen["url"]
+    assert seen["url"].endswith("/v1beta/models")
+    assert seen["kwargs"]["headers"]["x-goog-api-key"] == secret
+
+
+def test_keycheck_verify_reports_invalid_and_unknown(client, mini, monkeypatch):
+    class Resp:
+        def __init__(self, code):
+            self.status_code = code
+
+    monkeypatch.setattr(mini.requests, "get", lambda url, **kw: Resp(400))
+    data = client.post("/api/keycheck", headers={"X-Gemini-Key": "AIza-bad-key-1234567890"}).get_json()
+    assert data["valid"] is False and data["status"] == "invalid"
+
+    def _timeout(*a, **k):
+        raise mini.requests.Timeout()
+
+    monkeypatch.setattr(mini.requests, "get", _timeout)
+    data = client.post("/api/keycheck", headers={"X-Gemini-Key": "AIza-good-key-1234567890"}).get_json()
+    assert data["valid"] is None and data["status"] == "unknown"

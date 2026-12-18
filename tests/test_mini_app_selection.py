@@ -173,6 +173,15 @@ def test_source_check_locates_quote_beyond_analysis_excerpt(mini):
     assert checked[0]["source_check"]["status"] == "quote_found"
 
 
+def test_literal_newline_escape_in_quote_is_found(mini):
+    source = "첫째 줄입니다.\n둘째 줄에 피드백을 전달했다."
+    claims = mini.normalize_claims([{"text": "경험을 바탕으로 개선했다",
+                                      "source_quote": "첫째 줄입니다.\\n둘째 줄에 피드백을 전달했다."}], [])
+    checked = mini.check_claim_sources(claims, [], source)
+    assert checked[0]["source_check"]["status"] == "quote_found"
+    assert checked[0]["source_check"]["quotes"][0]["found"] is True
+
+
 def test_missing_quotes_and_invalid_references_need_review(mini):
     claims = mini.normalize_claims([
         {"text": "경험담", "status": "verified", "evidence": [-1, 99, 0.5, True]},

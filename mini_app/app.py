@@ -1519,6 +1519,42 @@ def api_load():
     return jsonify(**build_view())
 
 
+KEY_VERIFY_TIMEOUT = 3.5
+
+
+def verify_gemini_key(api_key: str, timeout: float = KEY_VERIFY_TIMEOUT) -> dict:
+    """Gemini 키가 실제로 통하는지 모델 목록 조회(무료·토큰 미소모)로 확인한다.
+
+    키 값은 헤더(x-goog-api-key)로만 보내고, 응답·오류 문구에 남기지 않는다.
+    valid: True(유효) / False(거부) / None(지금 확인하지 못함).
+    """
+    key = str(api_key or "").strip()
+    if len(key) < 16 or any(ch.isspace() for ch in key):
+        return {"valid": False, "status": "invalid",
+                "reason": "키 형식이 올바르지 않습니다. 붙여넣은 값을 확인해 주세요."}
+    try:
+        resp = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": key},
+            params={"pageSize": 1},
+            timeout=timeout,
+        )
+    except requests.Timeout:
+        return {"valid": None, "status": "unknown", "reason": "키 확인 시간이 초과됐습니다."}
+    except Exception:
+        return {"valid": None, "status": "unknown", "reason": "지금은 키를 확인하지 못했습니다(연결 오류)."}
+    if resp.status_code == 200:
+        return {"valid": True, "status": "valid", "reason": "키가 유효합니다."}
+    if resp.status_code == 429:
+        return {"valid": True, "status": "valid",
+                "reason": "키는 확인됐지만 지금 요청 한도에 걸려 있습니다(HTTP 429)."}
+    if resp.status_code in (400, 401, 403):
+        return {"valid": False, "status": "invalid",
+                "reason": f"Gemini가 키를 거부했습니다(HTTP {resp.status_code})."}
+    return {"valid": None, "status": "unknown",
+            "reason": f"Gemini 확인 서버가 응답하지 않았습니다(HTTP {resp.status_code})."}
+
+
 @app.get("/api/keycheck")
 def api_keycheck():
     """키 설정 상태 진단 (값은 절대 반환하지 않고, 외부 명령도 실행하지 않음)."""
@@ -1532,6 +1568,19 @@ def api_keycheck():
         request_key_header=bool(request.headers.get("X-Gemini-Key")),
         model=GEMINI_MODEL,
     )
+
+
+@app.post("/api/keycheck")
+def api_keycheck_verify():
+    """저장 전에 키 유효성을 확인한다(값은 헤더 X-Gemini-Key 로만 받고 반환·기록하지 않음)."""
+    data = request.get_json(silent=True) or {}
+    key = str(request.headers.get("X-Gemini-Key") or data.get("gemini_key") or "").strip()
+    if not key:
+        return jsonify(ok=True, valid=None, status="missing",
+                       reason="키가 비어 있습니다.", model=GEMINI_MODEL)
+    result = verify_gemini_key(key)
+    return jsonify(ok=True, valid=result["valid"], status=result["status"],
+                   reason=result["reason"], model=GEMINI_MODEL)
 
 
 # ---------------------------------------------------------------------------
@@ -3934,7 +3983,9 @@ def normalize_claims(raw, facts: list[dict]) -> list[dict]:
 def check_claim_sources(claims: list, facts: list, source_text: str) -> list[dict]:
     """Locate supporting quotes, without treating lexical overlap as entailment or a selection gate."""
     def norm(text):
-        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(text or ""))).strip()
+        # 모델이 실제 줄바꿈 대신 리터럴 \n, \r\n, \t 를 넣어도 같은 공백으로 맞춘다.
+        text = re.sub(r"\\r\\n|\\n|\\r|\\t", " ", str(text or ""))
+        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).strip()
 
     source = norm(source_text)
     checked = []
@@ -4146,9 +4197,17 @@ def api_sources_post():
         except Exception as exc:
             return jsonify(ok=False, code="collect_failed", error=f"수집하지 못했습니다: {exc}"), 502
         s = report.get("summary") or {}
-        message = (f"신규 {s.get('new', 0)}건 · 중복 {s.get('duplicates', 0)}건 · 오류 {s.get('errors', 0)}건"
-                   if report.get("ok") else report.get("message") or "수집을 마치지 못했습니다")
-        return jsonify(ok=bool(report.get("ok")), action="collect", report={k: v for k, v in report.items() if k != "new"},
+        summary_only = s.get("summary_only")
+        if summary_only is None:
+            summary_only = sum(1 for n in (report.get("new") or []) if n.get("summary_only"))
+        summary_only = int(summary_only or 0)
+        if report.get("ok"):
+            message = f"신규 {s.get('new', 0)}건" + (f" (요약만 {summary_only}건)" if summary_only else "")
+            message += f" · 중복 {s.get('duplicates', 0)}건 · 오류 {s.get('errors', 0)}건"
+        else:
+            message = report.get("message") or "수집을 마치지 못했습니다"
+        return jsonify(ok=bool(report.get("ok")), action="collect", summary_only=summary_only,
+                       report={k: v for k, v in report.items() if k != "new"},
                        new=report.get("new") or [], message=message, **sources_view())
     view = sources_view()
     return jsonify(ok=True, **view)

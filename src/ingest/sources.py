@@ -657,7 +657,7 @@ def collect(
         cap = int(limit or source.get("limit") or cfg["defaults"].get("limit") or DEFAULT_LIMIT)
         items, error = fetcher(source, offline=offline, root=root, timeout=timeout)
         row = {"id": source["id"], "name": source["name"], "fetched": len(items), "new": 0, "duplicates": 0,
-               "error": error, "skipped": ""}
+               "summary_only": 0, "error": error, "skipped": ""}
         if error:
             report["errors"].append({"source": source["id"], "name": source["name"], "error": error})
             row["skipped"] = error
@@ -688,13 +688,16 @@ def collect(
             if write:
                 append_event(root, event, COLLECTED_FILE)
                 report["written"] += 1
+            summary_only = bool((event.get("collect") or {}).get("summary_only"))
             report["new"].append({
                 "event_id": event["event_id"], "title": event["title"], "url": event.get("source_url", ""),
                 "source": source["id"], "verdict": event["verdict"], "body_chars": event.get("body_chars", 0),
-                "fetch_status": event.get("fetch_status", ""),
+                "fetch_status": event.get("fetch_status", ""), "summary_only": summary_only,
             })
             fresh += 1
             row["new"] += 1
+            if summary_only:
+                row["summary_only"] += 1
             index["url:" + normalize_url(item.get("url") or "")] = "이번 수집"
             index["title:" + normalize_title(item.get("title") or "")] = "이번 수집"
             index["hash:" + str(event.get("source_hash") or "")] = "이번 수집"
@@ -713,6 +716,7 @@ def collect(
         "sources": len(report["sources"]),
         "fetched": sum(r["fetched"] for r in report["sources"]),
         "new": len(report["new"]),
+        "summary_only": sum(1 for n in report["new"] if n.get("summary_only")),
         "duplicates": len(report["duplicates"]),
         "errors": len(report["errors"]),
         "ai_judged": report["ai_judged"],

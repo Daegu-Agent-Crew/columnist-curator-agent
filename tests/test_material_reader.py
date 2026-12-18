@@ -131,3 +131,16 @@ def test_cancellation_before_model():
     source = "취소한 작업에는 결과를 만들지 않습니다."
     with pytest.raises(MaterialAnalysisError, match="취소"):
         analyze_material(source, context(), model=ReaderModel(output=brief(source)), cancelled=lambda: True)
+
+
+@pytest.mark.parametrize("escape, source_ws", [("\\n", "\n"), ("\\r\\n", "\r\n"), ("\\t", "\t")])
+def test_quote_with_literal_escape_sequence_matches_source(escape, source_ws):
+    source = ("첫째 문단입니다." + source_ws + "둘째 문단의 발언을 확인합니다."
+              + source_ws + "셋째 문단입니다.")
+    raw = brief(source)
+    raw["materials"][0]["source_quote"] = "첫째 문단입니다." + escape + "둘째 문단의 발언을 확인합니다."
+    result = validate_brief(raw, source, context())
+    check = result["materials"][0]["source_check"]
+    assert check["status"] == "quote_found"
+    assert check["start"] == 0
+    assert result["source_review_count"] == 0

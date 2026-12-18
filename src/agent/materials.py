@@ -78,9 +78,14 @@ def source_chunks(source: str) -> list[dict]:
              "text": source[i:i + CHUNK_SIZE]} for i in range(0, len(source), CHUNK_SIZE)]
 
 
+def normalize_quote_text(quote: str) -> str:
+    """모델이 실제 줄바꿈 대신 돌려준 리터럴 이스케이프(\\n, \\r\\n, \\r, \\t)를 공백으로 펴는다."""
+    return re.sub(r"\\r\\n|\\n|\\r|\\t", " ", str(quote or ""))
+
+
 def quote_location(quote: str, source: str, start: int, end: int) -> dict:
     # Whitespace can differ between captions and a copied quote. No word-overlap inference.
-    tokens = quote.split()
+    tokens = normalize_quote_text(quote).split()
     if len("".join(tokens)) < 8:
         return {"status": "needs_review", "reason": "인용이 너무 짧아 근거를 특정하기 어렵습니다."}
     match = re.search(r"\s+".join(re.escape(t) for t in tokens), source[start:end])

@@ -893,6 +893,7 @@
     if (k) headers['X-Gemini-Key'] = k;
     var pat = getPat();
     if (pat) headers['X-GitHub-Pat'] = pat;
+    if (opts.headers) Object.keys(opts.headers).forEach(function (h) { headers[h] = opts.headers[h]; });
     var init = { method: opts.method || 'GET', headers: headers };
     if (opts.body) init.body = JSON.stringify(opts.body);
     return fetch(path, init).then(function (res) {
@@ -1803,6 +1804,37 @@
   }
 
   /* ---------- 설정: 키 ---------- */
+  function verifyAndSaveKey(v) {
+    var btn = $('#keySave');
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
+    var el = $('#keyStatus');
+    if (el) el.innerHTML = '<span class="k-warn">키 확인 중…</span>';
+    api('api/keycheck', { method: 'POST', headers: { 'X-Gemini-Key': v } }).then(function (r) {
+      if (btn) btn.disabled = false;
+      var b = r.body || {};
+      if (r.status === 200 && b.ok && b.valid === true) {
+        setKey(v);
+        $('#keyInput').value = '';
+        renderKeyline();
+        toast('이 기기에 저장했습니다 · 키가 유효합니다');
+        return;
+      }
+      if (r.status === 200 && b.ok && b.valid === false) {
+        renderKeyline();
+        var why = b.reason || 'Gemini가 키를 거부했습니다. 키를 확인해 다시 붙여 넣어 주세요.';
+        if (el) el.innerHTML = '<span class="k-warn">' + esc(why) + '</span>';
+        toast('키를 저장하지 않았습니다 · ' + why);
+        return;
+      }
+      // 확인 서버에 연결하지 못한 경우: 키는 저장하되 확인하지 못했음을 알린다.
+      setKey(v);
+      $('#keyInput').value = '';
+      renderKeyline();
+      var note = (r.status === 200 && b.reason) ? b.reason : '키 유효성은 확인하지 못했습니다';
+      toast('이 기기에 저장했습니다 · ' + note);
+    });
+  }
   function renderKeyline() {
     var d = S.data;
     var serverKey = d && d.server_key_available;
@@ -2267,10 +2299,14 @@
     if (s.available === false) { el.innerHTML = '<span class="k-warn">' + esc(s.error || '출처 설정을 읽지 못했습니다.') + '</span>'; return; }
     var last = s.last_run || {};
     var sum = last.summary || {};
+    var only = sum.summary_only || 0;
     var when = last.at ? fmtWhen(last.at) : '';
     el.innerHTML = (when
-      ? '마지막 수집 ' + esc(when) + ' · 신규 ' + (sum.new || 0) + '건 · 중복 ' + (sum.duplicates || 0) + '건 · 오류 ' + (sum.errors || 0) + '건'
+      ? '마지막 수집 ' + esc(when) + ' · 신규 ' + (sum.new || 0) + '건' + (only ? ' (요약만 ' + only + '건)' : '') +
+        ' · 중복 ' + (sum.duplicates || 0) + '건 · 오류 ' + (sum.errors || 0) + '건'
       : '아직 수집 기록이 없습니다') +
+      (only ? '<div class="k-warn" style="margin-top:6px">본문이 차단(403 등)돼 피드 요약만 들어온 글이 ' + only +
+        '건 있습니다. 글감을 열어 본문을 붙여넣으면 전체 자료로 분석할 수 있습니다.</div>' : '') +
       ((last.duplicates || []).length ? '<details style="margin-top:8px"><summary>중복 ' + last.duplicates.length + '건 위치 확인</summary>' +
         last.duplicates.map(function (d) { return '<p>' + esc(d.title || '') + '<br>' +
           (d.event_id ? '<button class="linkbtn" type="button" data-open="' + esc(d.event_id) + '">글감 목록에서 보기</button>' : esc(d.location || '이전 수집 기록과 중복')) + '</p>'; }).join('') + '</details>' : '');
@@ -2285,6 +2321,15 @@
       renderSources();
       if (b.message) toast(b.message);
     }, function () { renderSources(); });
+  }
+  function collectMessage(b) {
+    var msg = b.message || '가져왔습니다';
+    var s = (b.report && b.report.summary) || {};
+    var only = b.summary_only != null ? b.summary_only : (s.summary_only || 0);
+    if (only && msg.indexOf('요약만') < 0) {
+      msg = msg.replace(/^신규 (\d+)건/, '신규 $1건 (요약만 ' + only + '건)');
+    }
+    return msg;
   }
   function collectNow() {
     var btn = $('#sourceCollect');
@@ -2302,7 +2347,7 @@
         if (b.message) { var el = $('#sourceStatus'); if (el) el.innerHTML = '<span class="k-warn">' + esc(b.message) + '</span>'; }
         return;
       }
-      toast(b.message || '가져왔습니다');
+      toast(collectMessage(b));
       reload();
     }, function () {
       btn.disabled = false;
@@ -2542,10 +2587,7 @@
     if (t.id === 'keySave') {
       var v = $('#keyInput').value.trim();
       if (!v) { toast('새 키를 붙여 넣어 주세요. 기존 키는 유지됩니다.'); return; }
-      setKey(v);
-      $('#keyInput').value = '';
-      renderKeyline();
-      toast(v ? '이 기기에만 키를 저장했습니다' : '키를 비웠습니다');
+      verifyAndSaveKey(v);
       return;
     }
     if (t.id === 'keyClear') {

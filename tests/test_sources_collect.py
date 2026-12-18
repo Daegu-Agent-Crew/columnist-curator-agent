@@ -234,6 +234,14 @@ def test_collect_saves_last_run_and_seen(project: Path):
     assert "url:https://news.hada.io/topic?id=1" in seen
 
 
+def test_collect_summary_counts_summary_only_items(project: Path):
+    report = S.collect(project, offline=True, fetch_items=_feed_fetcher(RSS))
+    assert report["summary"]["new"] == 2
+    assert report["summary"]["summary_only"] == 2
+    assert all(n["summary_only"] is True for n in report["new"])
+    assert report["sources"][0]["summary_only"] == 2
+
+
 # --------------------------------------------------------------------------- CLI
 def test_cli_collect_json_returns_report(project: Path, capsys, monkeypatch):
     from src import cli

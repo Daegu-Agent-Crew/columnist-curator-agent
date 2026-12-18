@@ -84,7 +84,24 @@ def test_sources_collect_returns_report(client, mini, monkeypatch):
     body = client.post("/api/sources", json={"action": "collect", "limit": 3}).get_json()
     assert body["ok"] is True
     assert body["message"] == "신규 2건 · 중복 1건 · 오류 0건"
+    assert body["summary_only"] == 0
     assert body["new"][0]["event_id"] == "EV-COL-1"
+
+
+def test_sources_collect_message_mentions_summary_only(client, mini, monkeypatch):
+    class FakeSources:
+        @staticmethod
+        def collect(root, **kwargs):
+            return {"ok": True, "summary": {"new": 5, "duplicates": 0, "errors": 0, "summary_only": 5},
+                    "new": [{"event_id": f"EV-COL-{i}", "title": "요약 글감", "summary_only": True}
+                            for i in range(5)],
+                    "sources": [], "errors": []}
+
+    monkeypatch.setattr(mini, "_sources_module", lambda: FakeSources)
+    body = client.post("/api/sources", json={"action": "collect"}).get_json()
+    assert body["ok"] is True
+    assert body["summary_only"] == 5
+    assert body["message"] == "신규 5건 (요약만 5건) · 중복 0건 · 오류 0건"
 
 
 # --------------------------------------------------------------------------- 발행 파일 만들기
