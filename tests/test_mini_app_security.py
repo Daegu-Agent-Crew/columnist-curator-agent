@@ -121,6 +121,12 @@ def test_write_transaction_prevents_lost_updates(mini):
 
 def test_concurrent_analyze_gets_unique_event_ids_without_overwrite(mini):
     """겹친 분석 요청이 같은 EV 번호를 쓰거나 서로의 items 기록을 덮어쓰지 않는다."""
+    # Exercise the blocked path explicitly; essay defaults do not require figures.
+    client = mini.app.test_client()
+    state = client.get("/api/rubric").get_json()["rubric"]["state"]
+    if "ep_1_concrete_evidence" not in state["select"]:
+        assert client.post("/api/rubric", json={"action": "toggle_use", "id": "ep_1_concrete_evidence",
+                                               "track": "select"}).status_code == 200
     results: list[dict] = []
     lock = threading.Lock()
 
@@ -220,15 +226,15 @@ def test_mini_claim_supported_by_source(mini):
     assert bad is False and "99%" in why
 
 
-def test_mini_analyze_rejects_fake_verified_claim(client, mini, monkeypatch):
+def test_mini_analyze_flags_fake_number_without_rejecting_item(client, mini, monkeypatch):
     fake_out = {
         "decision": "ADOPT",
         "reason": "근거 확인됨",
         "facts": [
             {"person": "테스트 연구소", "event_name": "로봇 12대 공장 투입", "period": "2026-01~03",
-             "figure": "처리 시간 30% 단축"},
+             "figure": "처리 시간 30% 단축", "quote": "로봇 12대를 투입해 처리 시간이 30% 줄었다고 밝혔다."},
             {"person": "테스트 연구소", "event_name": "공장 라인 시범 운영", "period": "2026-01~03",
-             "figure": "로봇 12대 투입"},
+             "figure": "로봇 12대 투입", "quote": "로봇 12대를 투입해 처리 시간이 30% 줄었다고 밝혔다."},
         ],
         "claims": [
             {"text": "로봇 12대를 투입한 뒤 처리 시간이 30% 줄었다", "status": "verified", "evidence": [0]},
@@ -257,11 +263,12 @@ def test_mini_analyze_rejects_fake_verified_claim(client, mini, monkeypatch):
     )
     assert res.status_code == 200
     body = res.get_json()
-    assert body["verdict"] == "SILENT"
-    assert body["verdict_detail"] == "SILENT_CONSTITUTION"
-    assert "원문 대조 실패" in body["message"]
-    problems = body["item"].get("validation_problems") or []
-    assert any("99%" in p for p in problems), problems
+    assert body["verdict"] == "ADOPT"
+    assert body["item"]["source_review_count"] == 1
+    checks = [c["source_check"] for c in body["item"]["claims"]]
+    assert checks[0]["status"] == "quote_found"
+    assert checks[1]["status"] == "needs_review"
+    assert "99%" in checks[1]["unmatched_numbers"]
 
 
 # --------------------------------------------------------------- fail-closed 판정 · 진단 라우트

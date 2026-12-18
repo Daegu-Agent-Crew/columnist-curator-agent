@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-miniapp = ["flask>=3.0", "requests>=2.31"]
+miniapp = ["flask>=3.0", "requests>=2.31", "youtube-transcript-api>=1.2"]
 
 [project.scripts]
 curator = "src.cli:main"

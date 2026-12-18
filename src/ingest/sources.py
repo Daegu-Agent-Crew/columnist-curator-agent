@@ -579,6 +579,12 @@ def _collect_one(
     event = to_event(ing, event_id="EV-COL-" + hashlib.sha1(
         (normalize_url(url) or item.get("id") or item.get("title") or "").encode("utf-8")
     ).hexdigest()[:8], tags=derive_tags(f"{ing.title}\n{ing.body}"), request_line="")
+    if ing.meta.get("original_url"):
+        event["original_url"] = ing.meta["original_url"]
+        event["topic_url"] = url
+        event["topic_summary"] = ing.meta.get("topic_body", "")
+        if ing.method == "geeknews_original":
+            event["source_url"] = ing.meta["original_url"]
     text = f"{event.get('title', '')}\n{event.get('body', '')}"
     gate = _lint_gate(text)
     event.update({

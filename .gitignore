@@ -25,3 +25,6 @@ data/events_ingested.jsonl
 outputs/drafts/
 # 미니앱 단독 실행 데이터
 mini_app/data/
+
+# 개인 라이브 분석 내보내기 (합성 재현 replay.json만 공유)
+runs/materials-demo/live*.json

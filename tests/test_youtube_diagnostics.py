@@ -51,7 +51,7 @@ def test_transcript_api_is_used_first_when_installed(monkeypatch):
 
 
 def test_transcript_api_missing_is_reported_as_a_step(monkeypatch):
-    monkeypatch.delitem(sys.modules, "youtube_transcript_api", raising=False)
+    monkeypatch.setitem(sys.modules, "youtube_transcript_api", None)
     monkeypatch.setattr(adapters, "fetch", lambda url, **kw: _resp(url, EMPTY_PAGE))
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     result = extract_youtube(WATCH, with_audio=False)
@@ -62,7 +62,7 @@ def test_transcript_api_missing_is_reported_as_a_step(monkeypatch):
 
 
 def test_failure_reason_lists_every_step(monkeypatch):
-    monkeypatch.delitem(sys.modules, "youtube_transcript_api", raising=False)
+    monkeypatch.setitem(sys.modules, "youtube_transcript_api", None)
     monkeypatch.setattr(adapters, "fetch", lambda url, **kw: _resp(url, EMPTY_PAGE))
     monkeypatch.setattr(adapters, "download_audio", lambda url, **kw: ("", "yt-dlp 실행 실패: 차단"))
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)

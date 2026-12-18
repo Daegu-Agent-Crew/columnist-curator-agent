@@ -6,48 +6,59 @@
 <title>전속 칼럼니스트 데스크</title>
 <style>
   :root {
-    --paper: #f2ecdf;
-    --paper2: #fbf7ee;
-    --paper3: #ece4d3;
-    --ink: #1b1711;
-    --ink2: #62594a;
-    --rule: #cfc4ad;
-    --rule-strong: #9d917a;
-    --hair: rgba(157, 145, 122, .34);
-    --accent: #9a2a22;
-    --accent-2: #7f201a;
-    --accent-soft: #f3dcd6;
-    --on-accent: #fffaf2;
-    --green: #1e6b47;
-    --green-soft: #dcefe3;
-    --amber: #8a5a00;
-    --amber-soft: #f6e6be;
-    --muted-soft: #e7e0d0;
-    --serif: 'Hahmlet', 'Noto Serif CJK KR', Georgia, 'Times New Roman', serif;
+    --paper: #f3f4f8;
+    --paper2: #ffffff;
+    --paper3: #eceef5;
+    --ink: #252a3c;
+    --ink2: #626b80;
+    --rule: #e0e4ee;
+    --rule-strong: #a0a9bd;
+    --hair: #e5e8f1;
+    --accent: #6150df;
+    --accent-2: #4d3ac2;
+    --accent-soft: #efedff;
+    --on-accent: #ffffff;
+    --green: #21725b;
+    --green-soft: #e4f4ee;
+    --amber: #976018;
+    --amber-soft: #fff2dd;
+    --muted-soft: #eceef5;
+    --reading: 'Hahmlet', 'Noto Serif CJK KR', Georgia, 'Times New Roman', serif;
+    --serif: var(--sans);
     --sans: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
     --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper: #131110;
-      --paper2: #1c1916;
-      --paper3: #24201b;
-      --ink: #efe7d8;
-      --ink2: #aca18d;
-      --rule: #3b342a;
-      --rule-strong: #6d6250;
-      --hair: rgba(109, 98, 80, .42);
-      --accent: #e2796c;
-      --accent-2: #f0958a;
-      --accent-soft: #3a201c;
-      --on-accent: #1c0d0b;
+      --paper: #141620;
+      --paper2: #1d2130;
+      --paper3: #282d40;
+      --ink: #ecedf7;
+      --ink2: #aab2ca;
+      --rule: #353c53;
+      --rule-strong: #78849e;
+      --hair: #30364c;
+      --accent: #b0a4ff;
+      --accent-2: #c5bcff;
+      --accent-soft: #30294e;
+      --on-accent: #19142e;
       --green: #6ec89a;
       --green-soft: #173327;
       --amber: #e2b45a;
       --amber-soft: #362b12;
-      --muted-soft: #2a251f;
+      --muted-soft: #282d40;
     }
   }
+  /* API tokens are not login passwords. Keep typed tokens visually masked. */
+  .token-input { -webkit-text-security: disc; }
+  .enrichment { margin-top: 20px; padding: 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper2); }
+  .enrichment > summary { font-weight: 650; cursor: pointer; }
+  .enrichment label { display: block; font-size: 12px; margin: 14px 0 5px; color: var(--ink2); }
+  .enrichment input, .enrichment textarea, .enrichment select { width: 100%; padding: 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); }
+  .enrichment textarea { min-height: 90px; resize: vertical; line-height: 1.6; }
+  .enrichment :is(input,textarea,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .enrichment .whisper, .enrichment .btnrow { margin-top: 10px; }
+  .enrichment-chat, .enrichment-sources { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
@@ -56,13 +67,10 @@
     font-family: var(--sans);
     -webkit-font-smoothing: antialiased;
     padding-bottom: calc(34px + env(safe-area-inset-bottom));
-    background-image: radial-gradient(var(--rule) 0.5px, transparent 0.5px);
-    background-size: 22px 22px;
-    background-attachment: fixed;
   }
   button, input, textarea, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  .desk { max-width: 720px; margin: 0 auto; padding: 0 15px; }
+  .desk { max-width: 900px; margin: 0 auto; padding: 0 16px; }
   @media (min-width: 900px) { .desk { padding: 0 22px; } }
   [hidden] { display: none !important; }
 
@@ -99,7 +107,7 @@
     color: var(--ink2); border-bottom: 2px solid transparent;
     white-space: nowrap;
   }
-  .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab.on { color: var(--accent); background: var(--accent-soft); border-bottom-color: transparent; }
   .tabcount { font-family: var(--mono); font-size: 10.5px; font-style: normal; margin-left: 4px; color: var(--accent); }
   .filterwrap { position: relative; flex: 0 0 auto; }
   .filterbtn {
@@ -187,6 +195,10 @@
 
   /* ---------- 목록 ---------- */
   .list { display: flex; flex-direction: column; gap: 8px; }
+  .list-pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
+  .list-pager[hidden] { display: none; }
+  .list-pager .page-controls { display: flex; align-items: center; gap: 8px; }
+  .list-pager .page-status { font-size: 12px; color: var(--ink2); }
   .row {
     display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
     background: var(--paper2); border: 1px solid var(--hair); border-radius: 10px;
@@ -202,6 +214,9 @@
   .meta .st-flag.tone-warn { color: var(--amber); font-weight: 600; }
   .meta .st-flag.tone-good { color: var(--green); }
   .meta .st-flag.tone-mute { color: var(--rule-strong); }
+  .row-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .row-meta > .meta:first-child { min-width: 0; }
+  .row-date { flex-shrink: 0; margin-left: auto; text-align: right; white-space: nowrap; }
   .rowtitle {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     font-family: var(--serif); font-weight: 700; font-size: 16.5px; line-height: 1.42;
@@ -257,6 +272,33 @@
     letter-spacing: -.02em; margin: 0 0 8px; overflow-wrap: anywhere;
   }
   .dmeta { font-size: 12px; color: var(--ink2); line-height: 1.55; margin: 0 0 5px; }
+  .sourceblock { margin: 20px 0; border: 1px solid var(--rule); padding: 16px; background: var(--paper2); }
+  .sourceblock h2 { margin: 0 0 8px; font-size: 16px; }
+  .sourcebody { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; font-size: 14px; margin-top: 12px; }
+  .sourceblock a { color: var(--accent); }
+  .sourcefold { padding: 12px 14px; margin: 16px 0 0; }
+  .sourcefold summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  .sourcefold summary span { font-weight: 400; color: var(--ink2); margin-left: 8px; }
+  .sourcefold[open] summary { margin-bottom: 12px; }
+  .claimblock { margin: 22px 0; }
+  .claimblock h2 { font-size: 16px; margin: 0 0 4px; }
+  .quotefold { margin-top: 6px; }
+  .quotefold summary { cursor: pointer; font-size: 12px; color: var(--ink2); }
+  .quotefold.needs-review summary { color: var(--amber); }
+  .quotefold summary:focus-visible, .sourcefold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .brief-summary { font-size: 15px; line-height: 1.8; margin: 10px 0; }
+  .material-entry { padding: 12px 0; border-bottom: 1px dotted var(--rule); font-size: 13.5px; }
+  .material-entry summary { cursor: pointer; font-weight: 600; line-height: 1.7; }
+  .material-entry summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .material-entry blockquote { margin: 10px 0; padding: 6px 12px; border-left: 2px solid var(--rule-strong); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+  .review-needed { font-size: 11px; color: var(--amber); font-weight: 400; }
+  .material-label { font-size: 11px; color: var(--ink2); margin-bottom: 4px; }
+  .material-content { margin: 6px 0; line-height: 1.7; }
+  .review-list { padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  .review-list li { margin: 10px 0; }
+  .material-progress { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 200; width: min(600px, calc(100% - 32px)); padding: 12px 16px; background: var(--paper2); border: 1px solid var(--rule-strong); border-radius: 10px; box-shadow: 0 8px 24px #0004; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .material-progress button { flex-shrink: 0; }
+  .retryresult { margin: 12px 0; font-size: 13px; line-height: 1.6; }
   .flags { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; }
   .flag {
     font-family: var(--mono); font-size: 9.5px; letter-spacing: .04em;
@@ -280,7 +322,7 @@
     width: 17px; height: 17px; border-radius: 50%; flex: 0 0 auto;
     border: 1.5px solid var(--rule-strong); margin: 3px 0 0; position: relative;
   }
-  .angle.on { border-color: rgba(154, 42, 34, .42); background: var(--accent-soft); }
+  .angle.on { border-color: var(--accent); background: var(--accent-soft); }
   .angle.on .dot { border-color: var(--accent); }
   .angle.on .dot::after {
     content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent);
@@ -288,9 +330,11 @@
   .angle .atext { flex: 1 1 auto; min-width: 0; }
   .angle strong { font-family: var(--serif); font-size: 14.5px; line-height: 1.42; display: block; }
   .angle .gist {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical;
     font-size: 12.5px; color: var(--ink2); line-height: 1.55; margin-top: 3px;
   }
+  .angle:not(.on) .gist { display: none; }
+  .angle:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   .angle .n {
     font-family: var(--mono); font-size: 10.5px; color: var(--ink2); flex: 0 0 auto; margin: 3px 1px 0 0;
   }
@@ -351,10 +395,11 @@
 
   .claims { margin: 0; }
   .claim {
-    display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 8px; align-items: baseline;
-    padding: 7px 0; border-bottom: 1px dotted var(--rule); font-size: 13.5px; line-height: 1.55;
+    padding: 14px 0; border-bottom: 1px dotted var(--rule); font-size: 13.5px; line-height: 1.55;
   }
   .claim:last-child { border-bottom: 0; }
+  .claim .st { width: auto; margin-bottom: 6px; }
+  .claim blockquote { margin: 8px 0; padding: 8px 12px; border-left: 2px solid var(--rule-strong); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
   .st {
     font-family: var(--mono); font-size: 10px; font-weight: 600;
     padding: 2px 4px; border-radius: 2px; text-align: center; display: inline-block; width: 100%;
@@ -381,7 +426,7 @@
   }
   .dritem.open .row { border-radius: 10px 10px 0 0; border-bottom-color: transparent; }
   .dritem.open .dbody { display: block; }
-  .draft-text { font-family: var(--serif); font-size: 15px; line-height: 1.9; margin: 0 0 4px; letter-spacing: -.002em; }
+  .draft-text { font-family: var(--reading); font-size: 15px; line-height: 1.9; margin: 0 0 4px; letter-spacing: -.002em; }
   .draft-text p { margin: 0 0 13px; }
   .draft-text p:last-child { margin-bottom: 0; }
   .drow { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 10px; }
@@ -536,6 +581,81 @@
     transition: opacity .18s, transform .18s; z-index: 60;
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* 밝은 카드형 데스크 */
+  .mast { align-items: center; padding: 28px 2px 18px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
+  .brand-mark svg { width: 22px; height: 22px; }
+  .mast h1 { font-size: 21px; letter-spacing: -.035em; }
+  .mast p { margin: 5px 0 0; font-size: 12px; color: var(--ink2); }
+  .mast .txtbtn { padding: 9px 12px; background: var(--paper2); border: 1px solid var(--rule); border-radius: 9px; }
+  .desk-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+  .stat-card { text-align: left; border: 1px solid var(--hair); border-radius: 12px; padding: 16px; background: var(--paper2); }
+  .stat-card strong { display: block; color: var(--accent); font-size: 25px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat-card span { display: block; margin-top: 7px; font-size: 12px; color: var(--ink2); }
+  .stat-card:hover { border-color: var(--accent); }
+  .tabbar { border: 1px solid var(--hair); background: var(--paper2); padding: 6px; border-radius: 12px; gap: 8px; top: 8px; }
+  .tabs { gap: 4px; }
+  .tab { padding: 9px 15px; border-radius: 8px; font-size: 14px; border-bottom: 0; }
+  .filterbtn { border-color: transparent; background: var(--paper); }
+  .section-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 12px; }
+  .section-toolbar h2 { font-size: 16px; margin: 0; }
+  .section-toolbar p { margin: 5px 0 0; color: var(--ink2); font-size: 12px; }
+  .section-toolbar > .btn { flex-shrink: 0; }
+  .quick { padding: 16px; border-radius: 12px; }
+  .quick input { background: var(--paper); border-color: var(--rule); }
+  .quickhead { margin-bottom: 3px; }
+  .quickhead span { letter-spacing: 0; font-family: var(--sans); font-size: 12px; }
+  .row { border-radius: 12px; padding: 16px; transition: border-color .15s, background .15s; }
+  button.row:hover { border-color: var(--rule-strong); }
+  .rowtitle { font-size: 15px; font-weight: 650; line-height: 1.6; }
+  .row-meta { margin-bottom: 4px; }
+  .meta .st-flag, .flag { display: inline-block; border: 0; border-radius: 5px; padding: 2px 6px; font-family: var(--sans); font-size: 10.5px; letter-spacing: 0; background: var(--accent-soft); color: var(--accent); }
+  .meta .st-flag.tone-good { background: var(--green-soft); color: var(--green); }
+  .meta .st-flag.tone-warn { background: var(--amber-soft); color: var(--amber); }
+  .meta .st-flag.tone-mute { background: var(--muted-soft); color: var(--ink2); }
+  .flag.forced { background: var(--amber-soft); color: var(--amber); }
+  .btn, .bigbtn { border-radius: 8px; }
+  button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .btnrow input[type=search] { flex: 1 1 0; min-width: 0; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; background: var(--paper2); }
+  .draft-filter { display: flex; gap: 6px; }
+  .draft-filter button { border: 1px solid var(--rule); padding: 6px 10px; border-radius: 99px; background: var(--paper2); color: var(--ink2); font-size: 12px; }
+  .draft-filter button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+  .lentry { background: var(--paper2); border: 1px solid var(--hair); border-radius: 12px; padding: 16px; }
+  .lentry:last-child { border-bottom: 1px solid var(--hair); }
+  .lentry strong { font-size: 15px; line-height: 1.6; margin: 6px 0; }
+  .lentry .lid { color: var(--ink2); }
+  .lentry p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .lentry .btnrow { margin-top: 12px; }
+  .sect { border: 1px solid var(--hair); border-radius: 12px; padding: 20px; margin: 14px 0; background: var(--paper2); }
+  #detailBody { background: var(--paper2); border: 1px solid var(--hair); border-radius: 14px; padding: 6px 24px 20px; }
+  .sourceblock { border-radius: 10px; }
+  .sourcefold { background: var(--paper); border: 1px solid var(--hair); border-radius: 10px; }
+  .scorechip, .vtag { border-radius: 5px; }
+  .empty { background: var(--paper2); border-radius: 12px; border: 1px dashed var(--rule); }
+  @media (max-width: 520px) {
+    .mast { padding-top: 20px; }
+    .mast h1 { font-size: 18px; }
+    .brand { gap: 8px; }
+    .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+    .mast p { font-size: 11px; }
+    .desk-stats { gap: 7px; }
+    .stat-card { padding: 13px 10px; }
+    .stat-card strong { font-size: 23px; }
+    .stat-card span { font-size: 11px; }
+    .tabbar { flex-wrap: wrap; gap: 4px; }
+    .tab { padding: 9px 12px; }
+    .filterbtn { padding: 7px 8px; font-size: 11px; }
+    .filterbtn .cur { max-width: 80px; overflow: hidden; text-overflow: ellipsis; }
+    .section-toolbar h2 { font-size: 15px; }
+    .row { padding: 13px 12px; }
+    .row-meta { gap: 6px; }
+    .row-date { font-size: 10.5px; }
+    #detailBody { padding: 4px 16px 16px; }
+    .sect { padding: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; } }
 </style>
 </head>
 <body>
@@ -544,14 +664,21 @@
   <!-- ================= 데스크 (목록) ================= -->
   <section id="view-desk">
     <header class="mast">
-      <h1>칼럼니스트 데스크</h1>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5H5v15h15v-9M12 12l8-8 2 2-8 8-3 1zM8 17h8"/></svg></span><div><h1>칼럼니스트 데스크</h1><p>자료에서 한 편의 글까지</p></div></div>
       <button class="txtbtn" type="button" id="settingsBtn">설정</button>
     </header>
 
+    <div class="desk-stats" aria-label="작업 현황">
+      <button class="stat-card" type="button" data-stat="pending"><strong id="pendingCount">—</strong><span>분석할 글감</span></button>
+      <button class="stat-card" type="button" data-stat="unpublished"><strong id="unpublishedCount">—</strong><span>발행 대기</span></button>
+      <button class="stat-card" type="button" data-stat="published"><strong id="publishedCount">—</strong><span>발행한 글</span></button>
+    </div>
+
     <div class="tabbar">
       <nav class="tabs" role="tablist" aria-label="데스크 구역">
-        <button class="tab on" data-tab="inbox" role="tab" aria-selected="true">글감</button>
-        <button class="tab" data-tab="drafts" role="tab" aria-selected="false">초안<em class="tabcount" id="draftCount"></em></button>
+        <button type="button" class="tab on" data-tab="inbox" role="tab" aria-selected="true">글감</button>
+        <button type="button" class="tab" data-tab="drafts" role="tab" aria-selected="false">초안<em class="tabcount" id="draftCount"></em></button>
+        <button type="button" class="tab" data-tab="publications" role="tab" aria-selected="false">발행</button>
       </nav>
       <div class="filterwrap" id="inboxTools">
         <button class="filterbtn" type="button" id="filterBtn" aria-haspopup="true" aria-expanded="false">
@@ -562,18 +689,28 @@
     </div>
 
     <div id="tab-inbox">
-      <form class="quick" id="quickForm" autocomplete="off">
+      <div class="section-toolbar"><div><h2>모아 둔 글감</h2><p>최근 추가한 자료부터 살펴보세요.</p></div><button class="btn primary" type="button" id="quickToggle" aria-expanded="false" aria-controls="quickForm">＋ 글감 추가</button></div>
+      <div class="quick" id="quickForm" role="group" aria-label="새 글감" hidden>
         <div class="quickhead"><strong>새 글감</strong><span>URL 하나로 추가</span></div>
-        <input id="qUrl" name="url" type="url" inputmode="url" placeholder="웹 · GitHub · Threads · YouTube 주소" aria-label="URL" />
-        <input id="qRequest" name="request_line" type="text" placeholder="한 줄 요청 (선택) · 예: 실패담 중심으로, 수치가 센 쪽으로" aria-label="한 줄 요청" />
-        <button class="btn primary quickadd" type="submit" id="quickAddBtn">글감 추가</button>
-      </form>
+        <input data-lpignore="true" data-1p-ignore autocomplete="off" id="qUrl" name="url" type="url" inputmode="url" placeholder="웹 · GitHub · Threads · YouTube 주소" aria-label="URL" />
+        <input data-lpignore="true" data-1p-ignore autocomplete="off" id="qRequest" name="request_line" type="text" placeholder="한 줄 요청 (선택) · 예: 실패담 중심으로, 수치가 센 쪽으로" aria-label="한 줄 요청" />
+        <button class="btn primary quickadd" type="button" id="quickAddBtn">글감 추가</button>
+      </div>
       <div class="qresult" id="quickResult" hidden></div>
+      <nav class="list-pager" id="inboxPager" aria-label="글감 목록 페이지" hidden></nav>
       <div class="list" id="inboxList"></div>
     </div>
 
     <div id="tab-drafts" hidden>
-      <div class="list" id="draftList" style="padding-top:14px"></div>
+      <div class="section-toolbar"><div><h2>내 초안</h2><p>글을 다듬고, 준비되면 발행하세요.</p></div><div class="draft-filter" aria-label="초안 필터"><button type="button" data-draft-filter="all" aria-pressed="true">전체</button><button type="button" data-draft-filter="unpublished" aria-pressed="false">발행 대기</button></div></div>
+      <nav class="list-pager" id="draftsPager" aria-label="초안 목록 페이지" hidden></nav>
+      <div class="list" id="draftList"></div>
+    </div>
+
+    <div id="tab-publications" hidden>
+      <div class="section-toolbar"><div><h2>발행한 글</h2><p>이 앱에서 발행한 글을 최신순으로 모았습니다.</p></div></div>
+      <div class="btnrow"><input data-lpignore="true" data-1p-ignore type="search" id="publicationQuery" aria-label="발행 글 제목·내용 검색" placeholder="제목·내용 검색" autocomplete="off" /><button class="btn" type="button" id="publicationSearch">검색</button></div>
+      <div class="ledger-list" id="ledgerList"></div>
     </div>
   </section>
 
@@ -602,7 +739,7 @@
       <p class="note">키는 이 기기 브라우저 저장소에만 저장되고, 요청 헤더로만 서버에 전달됩니다. 서버 디스크에는 남지 않습니다.</p>
       <div class="field">
         <label for="keyInput">Gemini API 키</label>
-        <input id="keyInput" type="password" placeholder="붙여 넣기" autocomplete="off" spellcheck="false" />
+        <input data-lpignore="true" data-1p-ignore id="keyInput" name="gemini_api_token" class="token-input" type="text" placeholder="새 키를 붙여 넣기" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" />
       </div>
       <div class="keyline" id="keyStatus">—</div>
       <div class="btnrow">
@@ -622,7 +759,7 @@
 
     <div class="sect">
       <h2>글감 출처</h2>
-      <p class="note">매일 정해진 시각에 켜 둔 출처에서 새 글감을 모읍니다. 기본은 무료 경로(수집 + 1차 코드 검사)이고, AI 판정은 바로 아래 버튼이 아니라 저장소에서 <code>collect --ai</code> 로 돌립니다.</p>
+      <p class="note">켜 둔 출처에서 자료를 수집해 글감 목록에 담습니다. 수집만으로 AI 분석을 실행하지 않으며, 글감을 열어 ‘수집 자료 분석’을 누르면 됩니다. 중복은 이미 수집한 자료입니다.</p>
       <div id="sourceList"></div>
       <div class="btnrow" style="margin-top:12px">
         <button class="btn primary" type="button" id="sourceCollect">지금 가져오기</button>
@@ -635,7 +772,7 @@
       <p class="note">초안함의 <b>GitHub Pages에 발행</b> 버튼은 이 순서로 올립니다 — ① 여기 넣은 PAT(또는 서버 환경변수 <code>GITHUB_PAT</code>)로 GitHub에 커밋, ② 없으면 이 PC 저장소에서 <code>git push</code>. PAT은 이 기기 브라우저에만 저장되고 요청 헤더로만 서버에 전달됩니다.</p>
       <div class="field">
         <label for="patInput">GitHub PAT <span class="opt">(repo contents 쓰기)</span></label>
-        <input id="patInput" type="password" placeholder="붙여 넣기" autocomplete="off" spellcheck="false" />
+        <input data-lpignore="true" data-1p-ignore id="patInput" name="github_api_token" class="token-input" type="text" placeholder="새 PAT를 붙여 넣기" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" />
       </div>
       <div class="keyline" id="patStatus">—</div>
       <div class="btnrow">
@@ -644,10 +781,6 @@
       </div>
     </div>
 
-    <div class="sect">
-      <h2>이미 쓴 글 목록</h2>
-      <div class="ledger-list" id="ledgerList"></div>
-    </div>
   </section>
 </div>
 
@@ -659,14 +792,14 @@
     <button class="sheet-close" type="button" id="addClose">닫기</button>
   </div>
   <div class="reason" id="pasteReason" hidden></div>
-  <form id="analyzeForm" autocomplete="off">
+  <div id="analyzeForm" role="group" aria-label="자료 추가">
     <div class="field">
       <label for="fUrl">URL 한 줄</label>
-      <input id="fUrl" name="url" type="url" placeholder="웹 · GitHub · Threads · YouTube 주소" inputmode="url" />
+      <input data-lpignore="true" data-1p-ignore autocomplete="off" id="fUrl" name="url" type="url" placeholder="웹 · GitHub · Threads · YouTube 주소" inputmode="url" />
     </div>
     <div class="field">
       <label for="fRequest">한 줄 요청 <span class="opt">(선택)</span></label>
-      <input id="fRequest" name="request_line" type="text" placeholder="예: 실패담 중심으로, 수치가 센 쪽으로" />
+      <input data-lpignore="true" data-1p-ignore autocomplete="off" id="fRequest" name="request_line" type="text" placeholder="예: 실패담 중심으로, 수치가 센 쪽으로" />
     </div>
     <button class="linkbtn" type="button" id="pasteToggle" aria-expanded="false" style="padding-left:0">
       <span>본문 직접 붙여넣기</span><span class="caret">▾</span>
@@ -674,27 +807,27 @@
     <div class="pastebox" id="pasteArea" hidden>
       <div class="field">
         <label for="fTitle">제목</label>
-        <input id="fTitle" name="title" type="text" placeholder="예: AI 코딩 도구 도입 3개월, 처리 시간 30% 줄었다" />
+        <input data-lpignore="true" data-1p-ignore autocomplete="off" id="fTitle" name="title" type="text" placeholder="선택 · 비워 두면 자료 내용을 읽고 제목을 만듭니다" />
       </div>
       <div class="field">
         <label for="fBody">본문 · 원문 요약</label>
-        <textarea id="fBody" name="body" placeholder="원문 내용을 붙여 넣으세요. 로그인 벽·무자막 영상은 이 길로 통과합니다." style="min-height:120px"></textarea>
+        <textarea data-lpignore="true" data-1p-ignore autocomplete="off" id="fBody" name="body" placeholder="원문 내용을 붙여 넣으세요. 로그인 벽·무자막 영상은 이 길로 통과합니다." style="min-height:120px"></textarea>
       </div>
       <div class="row2">
         <div class="field">
           <label for="fSource">출처</label>
-          <input id="fSource" name="source" type="text" placeholder="예: METR blog" />
+          <input data-lpignore="true" data-1p-ignore autocomplete="off" id="fSource" name="source" type="text" placeholder="예: METR blog" />
         </div>
         <div class="field">
           <label for="fDate">발행일</label>
-          <input id="fDate" name="published_at" type="text" placeholder="YYYY-MM-DD" inputmode="numeric" />
+          <input data-lpignore="true" data-1p-ignore autocomplete="off" id="fDate" name="published_at" type="text" placeholder="YYYY-MM-DD" inputmode="numeric" />
         </div>
       </div>
     </div>
     <div class="btnrow" style="margin-top:6px">
-      <button class="btn primary" type="submit" id="analyzeBtn" style="flex:1 1 auto">글감 추가</button>
+      <button class="btn primary" type="button" id="analyzeBtn" style="flex:1 1 auto">글감 추가</button>
     </div>
-  </form>
+  </div>
   <div id="analyzeResult" hidden></div>
 </aside>
 
@@ -712,11 +845,16 @@
     view: 'desk',
     sel: null,
     filter: 'all',
+    inboxPage: 1,
+    draftsPage: 1,
+    draftFilter: 'all',
     loading: false,
     analyzing: false,
     busy: false,
     drafting: false,
     revising: null,
+    retrying: null,
+    retryResult: {},
     angleSel: {},
     noteSel: {},
     customOpen: {},
@@ -766,6 +904,84 @@
     });
   }
 
+  async function analyzeMaterial(opts) {
+    var started = await api('api/materials/analyze', opts);
+    if (started.status !== 202 || !started.body || !started.body.job_id) return started;
+    var jobId = started.body.job_id;
+    S.materialJob = jobId;
+    var status = document.createElement('div');
+    status.className = 'material-progress';
+    status.setAttribute('role', 'status');
+    var message = document.createElement('span');
+    var cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'linkbtn'; cancel.textContent = '분석 취소';
+    cancel.onclick = async function () {
+      cancel.disabled = true;
+      var result = await api('api/materials/jobs/' + jobId + '/cancel', {method: 'POST'});
+      message.textContent = (result.body || {}).message || (result.body || {}).error || '취소 요청 중';
+    };
+    status.appendChild(message); status.appendChild(cancel); document.body.appendChild(status);
+    try {
+      while (true) {
+        var poll = await api('api/materials/jobs/' + jobId);
+        var state = poll.body || {};
+        if (poll.status !== 200) return poll;
+        message.textContent = state.progress || '전체 자료 분석 중';
+        if (state.status !== 'running') return {status: state.status === 'completed' ? 200 : 502, body: state.result};
+        await new Promise(function (resolve) { setTimeout(resolve, 1200); });
+      }
+    } finally {
+      status.remove(); S.materialJob = null;
+    }
+  }
+
+  function materialBriefHtml(it) {
+    var brief = it.material_brief;
+    var trace = it.analysis_trace || {};
+    var rows = brief.materials.map(function (m, i) {
+      var check = m.source_check || {};
+      var found = check.status === 'quote_found';
+      return '<details class="material-entry"><summary><span class="material-label">' + (i + 1) + ' · ' + esc(m.kind) + '</span> ' +
+        esc(m.title) + (!found ? ' <span class="review-needed">확인 필요</span>' : '') + '</summary>' +
+        '<p class="material-content"><span class="material-label">원문 요지 · AI 정리</span><br>' + esc(m.content) + '</p>' +
+        '<blockquote>' + esc(m.source_quote) + '</blockquote>' +
+        '<p class="whisper">' + esc(check.reason || '') + (m.caveat ? ' · ' + esc(m.caveat) : '') + '</p></details>';
+    }).join('');
+    return '<section class="claimblock"><h2>자료 요약</h2><p class="brief-summary">' + esc(brief.summary) + '</p>' +
+      '<p class="whisper">' + esc(brief.source_kind) + ' · 수집한 원문 ' + Number(trace.source_chars || 0).toLocaleString() + '자 분석</p></section>' +
+      '<section class="claimblock"><h2>원문에서 추출한 재료</h2>' + rows + '</section>';
+  }
+
+  function materialReviewHtml(it) {
+    var brief = it.material_brief;
+    var trace = it.analysis_trace || {};
+    var definitions = (trace.context || {}).criteria_definitions || [];
+    var names = {}; definitions.forEach(function (d) { names[d.id] = d.name; });
+    var labels = {pass: '맞음', needs_work: '보완 필요', not_applicable: '해당 없음'};
+    var criteria = brief.criteria.map(function (c) {
+      return '<li><strong>' + esc(names[c.criterion_id] || c.criterion_id) + ' · ' + esc(labels[c.result]) + '</strong><br>' + esc(c.reason) + '</li>';
+    }).join('');
+    var parts = brief.part_notes.map(function (p) { return '<li>구간 ' + (p.chunk_id + 1) + ' · ' + esc(p.summary) + '</li>'; }).join('');
+    return '<details class="sourceblock sourcefold"><summary>내 기준에 따른 평가</summary><p class="material-content">' + esc(brief.reason) + '</p><ul class="review-list">' + criteria + '</ul>' +
+      (brief.limitations.length ? '<p class="whisper">보완할 점: ' + brief.limitations.map(esc).join(' · ') + '</p>' : '') + '</details>' +
+      '<details class="sourceblock sourcefold"><summary>분석 기록<span>Deep Agents · ' + (trace.chunks_read || []).length + '/' + Number(trace.chunks_total || 0) + '구간</span></summary>' +
+      '<p class="whisper">읽은 범위: ' + Number(trace.read_chars || 0).toLocaleString() + '자 · 실행 ' + esc(it.analysis_run_id || '') + '</p>' +
+      '<ul class="review-list">' + parts + '</ul><p class="whisper">사용한 도구: ' + (trace.tool_calls || []).map(function (c) { return esc(c.tool); }).filter(function (v,i,a) { return a.indexOf(v) === i; }).join(', ') + '</p>' +
+      '<button class="linkbtn" type="button" data-export-run="' + esc(it.analysis_run_id) + '">실행 기록 JSON 내려받기</button>' +
+      (it.decision !== 'APPROVED' && !it.forced ? '<button class="linkbtn" type="button" data-act="reanalyze" data-eid="' + esc(it.event_id) + '"' + (S.retrying ? ' disabled' : '') + '>현재 기준으로 다시 분석</button>' : '') + '</details>';
+  }
+
+  document.addEventListener('click', async function (e) {
+    var button = e.target.closest('[data-export-run]');
+    if (!button) return;
+    var result = await api('api/materials/runs/' + button.getAttribute('data-export-run'));
+    if (result.status !== 200) { toast('실행 기록을 가져오지 못했습니다'); return; }
+    var blob = new Blob([JSON.stringify(result.body, null, 2)], {type: 'application/json'});
+    var url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = 'material-run-' + result.body.run_id + '.json'; link.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+
   function reload() {
     if (S.loading) return Promise.resolve();
     S.loading = true;
@@ -781,7 +997,7 @@
   /* ---------- 분류 ---------- */
   var SILENT_KO = {
     SILENT_DUPLICATE: { key: 'dup', ko: '이미 쓴 이야기' },
-    SILENT_CONSTITUTION: { key: 'con', ko: '근거 부족·기준 미달' },
+    SILENT_CONSTITUTION: { key: 'con', ko: '현재 기준에서 보류' },
     SILENT_REJECTED: { key: 'rej', ko: '앞으로 뺀 방향' }
   };
   function silentOf(it) {
@@ -819,6 +1035,7 @@
     if (it.verdict === 'INVALIDATED') return { key: 'invalidated', ko: '원문 바뀜 · 다시 확인', tone: 'tone-warn' };
     if (it.forced) return { key: 'ready', ko: '직접 골랐음', tone: '' };
     if (it.verdict === 'ADOPT') return { key: 'ready', ko: '글쓰기 자료 준비', tone: 'tone-good' };
+    if (it.verdict === 'UNJUDGED') return { key: 'pending', ko: '분석 대기', tone: '' };
     return { key: 'pending', ko: '아직 안 봄', tone: '' };
   }
   function isSilent(it) { return it.verdict === 'SILENT' && !it.forced; }
@@ -851,16 +1068,6 @@
     }
     return '글감';
   }
-  function rank(it) {
-    var st = statusOf(it);
-    if (st.key === 'pending') return 0;
-    if (st.key === 'ready') return 1;
-    if (st.key === 'invalidated') return 2;
-    if (st.key === 'temp' || st.key === 'perm') return 3;
-    if (st.key === 'approved') return 4;
-    return 5;
-  }
-
   var FILTERS = [
     ['all', '전체'],
     ['pending', '아직 안 봄'],
@@ -892,13 +1099,53 @@
       ' · <span class="st-flag ' + esc(st.tone) + '">' + esc(st.ko) + '</span></span>';
   }
   function rowHtml(it) {
+    var date = it.created_at ? new Date(it.created_at) : null;
+    var addedAt = date && !isNaN(date.getTime())
+      ? '<time datetime="' + esc(it.created_at) + '" title="앱에 추가된 일시 · 한국 시간">' +
+        esc(date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit',
+          day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/-/g, '.')) + '</time>'
+      : '일시 미기록';
     return '<button class="row" type="button" data-open="' + esc(it.event_id) + '">' +
-      '<span class="rowtext">' + metaHtml(it) +
+      '<span class="rowtext"><span class="row-meta">' + metaHtml(it) +
+        '<span class="meta row-date">' + addedAt + '</span></span>' +
         '<span class="rowtitle">' + esc(it.title || '(제목 없음)') + '</span>' +
       '</span><span class="chev" aria-hidden="true">›</span></button>';
   }
 
   /* ---------- 목록 ---------- */
+  var LIST_PAGE_SIZE = 20;
+  function renderSummary() {
+    $('#pendingCount').textContent = (S.data.items || []).filter(function (it) { return matchFilter(it, 'pending'); }).length;
+    $('#unpublishedCount').textContent = (S.data.drafts || []).filter(function (d) { return !d.published; }).length;
+    var request = S.summaryRequest = (S.summaryRequest || 0) + 1;
+    api('api/publications?page=1&page_size=1').then(function (r) {
+      if (request !== S.summaryRequest) return;
+      var ok = r.status === 200 && r.body && r.body.ok;
+      $('#publishedCount').textContent = ok ? r.body.total : '—';
+      $('#publishedCount').parentElement.title = ok ? '발행한 글 전체 보기' : '발행 건수를 불러오지 못했습니다. 눌러 목록을 다시 확인하세요.';
+    });
+  }
+  function pageItems(list, name) {
+    var pages = Math.max(1, Math.ceil(list.length / LIST_PAGE_SIZE));
+    var page = Math.max(1, Math.min(S[name + 'Page'] || 1, pages));
+    S[name + 'Page'] = page;
+    var start = (page - 1) * LIST_PAGE_SIZE;
+    var pager = $('#' + name + 'Pager');
+    pager.hidden = !list.length;
+    pager.innerHTML = '<span class="page-status" tabindex="-1" role="status">전체 ' + list.length + '개 · ' +
+      (list.length ? start + 1 : 0) + '–' + Math.min(start + LIST_PAGE_SIZE, list.length) + '개</span>' +
+      '<span class="page-controls">' +
+      '<button class="btn" type="button" data-list-page="' + name + '" data-page="' + (page - 1) + '" aria-label="이전 페이지"' + (page === 1 ? ' disabled' : '') + '>이전</button>' +
+      '<span class="page-status">' + page + ' / ' + pages + '</span>' +
+      '<button class="btn" type="button" data-list-page="' + name + '" data-page="' + (page + 1) + '" aria-label="다음 페이지"' + (page === pages ? ' disabled' : '') + '>다음</button></span>';
+    return list.slice(start, start + LIST_PAGE_SIZE);
+  }
+  function inboxItems() {
+    return (S.data.items || []).filter(function (it) { return matchFilter(it, S.filter); })
+      .sort(function (a, b) {
+        return Number(b.seq) - Number(a.seq);
+      });
+  }
   function renderFilterMenu() {
     var items = (S.data.items || []);
     var counts = { all: items.length };
@@ -918,11 +1165,7 @@
     var d = S.data;
     if (!d) return;
     renderFilterMenu();
-    var list = (d.items || []).filter(function (it) { return matchFilter(it, S.filter); })
-      .sort(function (a, b) {
-        var r = rank(a) - rank(b);
-        return r !== 0 ? r : (Number(a.seq) - Number(b.seq));
-      });
+    var list = pageItems(inboxItems(), 'inbox');
     var box = $('#inboxList');
     if (!list.length) {
       box.innerHTML = '<div class="empty">' + (S.filter === 'all' ? '글감이 없습니다.<br>위에서 URL로 하나 추가해 보세요.' : '이 상태의 글감이 없습니다.') + '</div>';
@@ -970,10 +1213,10 @@
     var rows = sorted.map(function (a) {
       var on = Number(sel.angle_id) === Number(a.id);
       return '<label class="angle' + (on ? ' on' : '') + '">' +
-        '<input type="radio" name="ang-' + esc(eid) + '" value="' + esc(a.id) + '"' + (on ? ' checked' : '') + '>' +
+        '<input data-lpignore="true" data-1p-ignore autocomplete="off" type="radio" name="ang-' + esc(eid) + '" value="' + esc(a.id) + '"' + (on ? ' checked' : '') + '>' +
         '<span class="dot" aria-hidden="true"></span>' +
         '<span class="atext"><strong>' + esc(a.title || '') + '</strong>' +
-        (a.gist ? '<span class="gist">' + esc(a.gist) + '</span>' : '') + '</span>' +
+        (a.gist ? '<span class="gist">' + esc(a.gist) + (a.material_indices ? '<br>연결된 재료 ' + a.material_indices.map(function (n) { return Number(n) + 1; }).join(', ') : '') + (a.next_step ? '<br>더할 것: ' + esc(a.next_step) : '') + '</span>' : '') + '</span>' +
         '<span class="n">' + esc(a.id) + '</span>' +
         '</label>';
     }).join('');
@@ -982,17 +1225,24 @@
     var custom = '<div class="customwrap">' +
       '<button class="custombtn' + (custOn ? ' on' : '') + '" type="button" data-custom-toggle="' + esc(eid) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="plus">＋</span><span>내 방향 쓰기</span></button>' +
-      (open ? '<input class="customin" type="text" maxlength="200" data-note="' + esc(eid) + '" placeholder="이 글을 어떤 방향으로 쓸지 한 줄로" value="' + esc(sel.note || '') + '">' : '') +
+      (open ? '<input data-lpignore="true" data-1p-ignore autocomplete="off" class="customin" name="writing_direction" aria-label="내 글쓰기 방향" type="text" maxlength="200" data-note="' + esc(eid) + '" placeholder="이 글을 어떤 방향으로 쓸지 한 줄로" value="' + esc(sel.note || '') + '">' : '') +
       '</div>';
-    return '<section class="angleblock"><h2 class="ah">어떤 방향으로 쓸까요?</h2>' +
+    return '<section class="angleblock"><h2 class="ah">' + (it.material_brief ? 'AI의 글쓰기 제안' : '어떤 방향으로 쓸까요?') + '</h2>' +
       '<div class="angles">' + rows + '</div>' + custom + '</section>';
   }
 
   function primaryHtml(it) {
     var eid = it.event_id;
+    if (it.verdict === 'UNJUDGED') return '<div class="ctazone"><button class="bigbtn" type="button" data-act="reanalyze" data-eid="' + esc(eid) + '"' + (S.retrying ? ' disabled' : '') + '>수집 자료 분석</button><p class="pcaption">' + esc(it.source_note || '수집한 자료를 읽고 글쓰기 방향을 제안합니다.') + '</p></div>';
     if (isSilent(it)) {
-      return '<div class="ctazone"><p class="whisper">AI가 이 글감을 건너뛰었습니다.' +
+      if (it.material_brief) return '<div class="ctazone"><p class="whisper">' + esc(it.reason || '현재 기준에서 보류했습니다.') + ' 자료 분석은 위에서 볼 수 있습니다.</p></div>';
+      var firstPass = it.gate === 'phase1';
+      var state = S.data && S.data.rubric && S.data.rubric.state || {};
+      var evidenceOn = (state.select || []).indexOf('ep_1_concrete_evidence') !== -1;
+      var oldEvidence = firstPass && !evidenceOn && /^실증 없음/.test(it.reason || '') && !it.selection_criteria_ids;
+      return '<div class="ctazone"><p class="whisper">' + (firstPass ? '1차 검사에서 제외됐습니다. AI 분석은 실행하지 않았습니다.' : 'AI 선별 또는 결과 검증에서 제외됐습니다.') +
         (it.reason ? ' <span style="color:var(--ink)">' + esc(plain(it.reason)) + '</span>' : '') +
+        (oldEvidence ? '<br><b>이전 검사 결과입니다.</b> 현재 고르기에서 3.1이 꺼져 있으므로 새 기준으로 다시 평가할 수 있습니다.' : '') +
         '<br>그래도 쓸 만하다면 오른쪽 <b>···</b> 메뉴에서 <b>직접 고르기</b>로 방향과 질문을 엽니다.</p></div>';
     }
     var drafts = draftsOf(eid);
@@ -1033,22 +1283,28 @@
       '</li>';
   }
   function claimHtml(c) {
-    var st = c.status || 'vague';
-    var cls = st === 'verified' ? 'st-verified' : (st === 'unsupported' ? 'st-unsupported' : 'st-vague');
-    var ko = st === 'verified' ? '원문 확인' : (st === 'unsupported' ? '원문에 없음' : '수치·시기 없음');
-    var ev = (c.evidence || []).map(function (i) { return '#' + (Number(i) + 1); }).join(' ');
-    return '<div class="claim"><span class="st ' + cls + '">' + ko + '</span>' +
-      '<span>' + esc(c.text || '') + (ev ? '<span class="ev">근거 ' + esc(ev) + '</span>' : '') + '</span></div>';
+    var check = c.source_check || {};
+    var found = check.status === 'quote_found';
+    var quotes = (check.quotes || []).map(function (q) {
+      return '<blockquote>' + esc(q.text || '') + '</blockquote>' +
+        (!q.found ? '<p class="whisper">이 인용은 수집한 원문에서 찾지 못했습니다.</p>' : '');
+    }).join('');
+    return '<div class="claim"><div>' + esc(c.text || '') + '</div>' +
+      '<details class="quotefold' + (found ? '' : ' needs-review') + '"><summary>' +
+      (found ? '근거 원문 보기' : '원문 확인 필요 · 이유 보기') + '</summary>' +
+      quotes + '<p class="whisper">' + esc(check.reason || '연결된 근거 구절이 없습니다.') + '</p></details></div>';
+  }
+  function claimsHtml(it) {
+    if (!(it.claims || []).length) return '';
+    return '<section class="claimblock" aria-label="AI가 뽑은 핵심 문장"><h2>AI가 뽑은 핵심 문장</h2>' +
+      '<div class="claims">' + it.claims.map(claimHtml).join('') + '</div></section>';
   }
   function coverageKo(cov) { return ({ engaged: '다룸', dodged: '회피', missing: '빠뜨림' })[cov] || ''; }
 
   function evidenceHtml(it) {
     var html = '';
     if ((it.facts || []).length) {
-      html += '<div class="evsect"><h3 class="evh">원문에서 확인한 근거 ' + it.facts.length + '건</h3><ul class="facts">' + it.facts.map(factHtml).join('') + '</ul></div>';
-    }
-    if ((it.claims || []).length) {
-      html += '<div class="evsect"><h3 class="evh">원문 대조</h3><div class="claims">' + it.claims.map(claimHtml).join('') + '</div></div>';
+      html += '<div class="evsect"><h3 class="evh">AI가 정리한 사례 ' + it.facts.length + '건</h3><ul class="facts">' + it.facts.map(factHtml).join('') + '</ul></div>';
     }
     if (it.counterargument && it.counterargument.text) {
       var cov = coverageKo(it.counterargument.coverage);
@@ -1075,6 +1331,134 @@
     $('#dotsMenu').innerHTML = h;
   }
 
+  function sourceHtml(it) {
+    var body = it.source_body || it.body || '';
+    var youtube = it.fetch && it.fetch.media === 'youtube';
+    var display = youtube ? body.replace(/\s+/g, ' ').replace(/(?:^|\s)>>\s*/g, '\n\n>> ').trim() : body;
+    var note = it.source_note || (!it.source_body && it.body ? '이전 버전에 저장된 본문입니다. 수집 당시 일부만 저장됐을 수 있습니다.' : '');
+    var url = String(it.source_url || '');
+    var link = /^https?:\/\//i.test(url) ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">원문 열기 ↗</a>' : '';
+    var label = youtube ? '수집한 자막' : '수집한 본문';
+    return '<details class="sourceblock sourcefold"><summary>' + label + ' 전체 보기<span>' + body.length.toLocaleString() + '자</span></summary>' +
+      (link ? '<p class="dmeta">' + link + '</p>' : '') +
+      (note ? '<p class="whisper">' + esc(note) + '</p>' : '') +
+      '<div class="sourcebody" tabindex="0">' + esc(display || '저장된 본문이 없습니다.') + '</div></details>';
+  }
+
+  function reanalyzeItem(eid) {
+    if (S.retrying) return;
+    S.retrying = eid;
+    S.retryResult[eid] = '전체 자료를 읽고 내 기준에 맞는 제안을 준비하고 있습니다…';
+    renderDetail();
+    analyzeMaterial({ method: 'POST', body: { event_id: eid } }).then(function (r) {
+      S.retrying = null;
+      var b = r.body || {};
+      S.retryResult[eid] = r.status === 200 && b.ok
+        ? '재평가 완료'
+        : (b.error || '다시 평가하지 못했습니다.');
+      reload().then(function () { if (S.view === 'detail') renderDetail(); });
+    });
+  }
+
+  /* ---------- 현재 글감의 자료 보강 ---------- */
+  var enrichState = {}, enrichInputs = {}, enrichOpen = {}, enrichBusy = {}, enrichError = {};
+  function enrichmentHtml(it) {
+    var eid = it.event_id, state = enrichState[eid], inputs = enrichInputs[eid] || {};
+    var busy = !!enrichBusy[eid], disabled = busy ? ' disabled' : '';
+    var attrs = ' autocomplete="off" data-1p-ignore data-lpignore="true"';
+    function actions(row) {
+      if (!row) return '';
+      return '<div class="btnrow"><button class="btn" type="button" data-enrich-apply="' + esc(row.id) + '" data-action="' + (row.accepted ? 'remove' : 'add') + '"' + disabled + '>' + (row.accepted ? '자료에서 빼기' : '자료에 추가') + '</button>' +
+        '<button class="btn" type="button" data-enrich-draft="' + esc(row.id) + '"' + (busy || !drafts.length ? ' disabled' : '') + '>초안에 반영</button>' +
+        (!row.accepted ? '<button class="linkbtn" type="button" data-enrich-apply="' + esc(row.id) + '" data-action="delete"' + disabled + '>후보 삭제</button>' : '') + '</div>';
+    }
+    var drafts = (S.data.drafts || []).filter(function (d) { return d.event_id === eid; });
+    var candidates = state ? state.candidates || [] : [];
+    var sourceCards = candidates.filter(function (r) { return r.kind !== 'ai_note'; }).map(function (r) {
+      var label = {source:'추가 출처',excerpt:'직접 제공한 본문',experience:'내 경험·메모'}[r.kind] || '자료';
+      return '<div class="material-entry"><strong>' + esc(label) + ' · ' + (r.accepted ? '반영됨' : '보강 후보') + '</strong>' +
+        '<details><summary>' + esc(r.title) + ' · ' + r.body.length.toLocaleString() + '자</summary><div class="sourcebody">' + esc(r.body) + '</div></details>' +
+        '<p class="whisper">' + esc(r.note || '') + '</p>' + (/^https?:\/\//i.test(r.url || '') ? '<a target="_blank" rel="noopener noreferrer" href="' + esc(r.url) + '">출처 열기 ↗</a>' : '') + actions(r) + '</div>';
+    }).join('');
+    var messages = state ? (state.messages || []).map(function (m) {
+      var row = candidates.find(function (r) { return r.id === m.candidate_id; });
+      return '<div class="material-entry"><strong>' + (m.role === 'user' ? '나' : 'AI · 제안') + '</strong><div class="brief-summary" style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(m.text) + '</div>' + (m.role === 'assistant' ? actions(row) : '') + '</div>';
+    }).join('') : '<p class="meta">열면 저장된 대화를 불러옵니다.</p>';
+    return '<details class="sourcefold enrichment" id="enrichmentPanel"' + (enrichOpen[eid] ? ' open' : '') + '><summary>AI와 자료 보강 <span>' + (it.supplements || []).length + '개 반영</span></summary>' +
+      '<p class="whisper">현재 자료와 선택한 방향으로 대화합니다. 외부 검색은 하지 않습니다. 추가 자료와 AI 제안은 선택해서 반영하며 원자료는 보존합니다.</p>' +
+      '<button class="btn" type="button" data-enrich-fetch="1"' + (busy || !it.source_url ? ' disabled' : '') + '>원문 더 가져오기</button>' +
+      '<p class="whisper">현재 주소의 본문과 연결된 원문을 다시 확인합니다. 접근이 막히면 아래에 원문 URL 또는 본문을 추가해 주세요.</p>' +
+      (drafts.length > 1 ? '<label>반영할 초안 <select id="enrichDraft" data-enrich-input="draft"' + attrs + '>' + drafts.map(function (d) { return '<option value="' + esc(d.draft_id) + '"' + (inputs.draft === d.draft_id ? ' selected' : '') + '>' + esc(d.draft_id + ' · ' + d.title) + '</option>'; }).join('') + '</select></label>' : '') +
+      (!drafts.length ? '<p class="meta">초안을 작성한 뒤 ‘초안에 반영’을 사용할 수 있습니다.</p>' : '') +
+      '<div class="enrichment-sources">' + sourceCards + '</div><div class="enrichment-chat" aria-live="polite">' + messages + '</div>' +
+      '<label for="enrichMessage">AI에게 물어보기</label><textarea id="enrichMessage" data-enrich-input="message" maxlength="3000" placeholder="예: 이 자료에서 부족한 근거는? 아래 링크와 비교해 줘."' + attrs + '>' + esc(inputs.message || '') + '</textarea>' +
+      '<details' + (inputs.url || inputs.body ? ' open' : '') + '><summary>URL · 본문 · 내 경험 추가</summary>' +
+      '<label for="enrichUrl">원문 URL (선택)</label><input id="enrichUrl" type="url" data-enrich-input="url" placeholder="https://…" value="' + esc(inputs.url || '') + '"' + attrs + '>' +
+      '<label for="enrichKind">직접 입력하는 내용의 종류</label><select id="enrichKind" data-enrich-input="kind"' + attrs + '><option value="excerpt">출처에서 가져온 본문</option><option value="experience"' + (inputs.kind === 'experience' ? ' selected' : '') + '>내 경험·메모</option></select>' +
+      '<label for="enrichBody">본문 또는 경험 (선택)</label><textarea id="enrichBody" data-enrich-input="body" maxlength="60000" placeholder="원문과 구분해 저장합니다."' + attrs + '>' + esc(inputs.body || '') + '</textarea></details>' +
+      '<div class="btnrow"><button class="btn primary" type="button" data-enrich-send="1"' + disabled + '>' + (busy ? '처리 중…' : '보내기') + '</button></div>' +
+      '<p class="meta" role="status">' + esc(enrichError[eid] || (busy ? '자료 확인과 AI 응답을 기다리고 있습니다.' : '질문 없이 자료만 보내면 AI 호출 없이 보강 후보에 담습니다.')) + '</p></details>';
+  }
+  function loadEnrichment(eid) {
+    api('api/materials/' + encodeURIComponent(eid) + '/enrichment').then(function (r) {
+      if (r.status === 200 && r.body.ok) enrichState[eid] = r.body;
+      else enrichError[eid] = (r.body || {}).error || '대화를 불러오지 못했습니다.';
+      if (S.sel === eid && S.view === 'detail') renderDetail();
+    });
+  }
+  function sendEnrichment(fetchOriginal) {
+    var eid = S.sel, it = itemById(eid);
+    if (!it || enrichBusy[eid]) return;
+    var input = enrichInputs[eid] || {}, selection = selOf(it);
+    var payload = fetchOriginal ? {url: it.original_url || it.source_url} : {
+      message: input.message || '', body: input.body || '', url: input.url || '', kind: input.kind || 'excerpt',
+      direction: selection.note || ((it.angles || []).find(function (a) { return a.id === selection.angle_id; }) || {}).gist || ''
+    };
+    enrichBusy[eid] = true; enrichError[eid] = ''; renderDetail();
+    api('api/materials/' + encodeURIComponent(eid) + '/enrichment', {method:'POST',body:payload}).then(function (r) {
+      enrichBusy[eid] = false;
+      if (r.status === 200 && r.body.ok) {
+        enrichState[eid] = r.body;
+        if (!fetchOriginal) enrichInputs[eid] = {draft:input.draft};
+        enrichError[eid] = r.body.message || '답변을 확인하고 필요한 부분만 반영해 주세요.';
+      } else {
+        enrichError[eid] = (r.body || {}).error || '처리하지 못했습니다. 다시 시도해 주세요.';
+        loadEnrichment(eid);
+      }
+      if (S.sel === eid && S.view === 'detail') renderDetail();
+    });
+  }
+  function applyEnrichment(cid, action) {
+    var eid=S.sel;
+    if (enrichBusy[eid]) return;
+    enrichBusy[eid]=true; renderDetail();
+    api('api/materials/'+encodeURIComponent(eid)+'/enrichment/apply',{method:'POST',body:{candidate_id:cid,action:action}}).then(function(r){
+      enrichBusy[eid]=false;
+      if(r.status===200 && r.body.ok) { enrichState[eid]=r.body; enrichError[eid]=action==='add'?'자료에 추가했습니다. 다음 초안 작성부터 사용합니다.':'반영을 해제하거나 후보를 삭제했습니다.'; reload(); }
+      else { enrichError[eid]=(r.body||{}).error||'반영하지 못했습니다.'; if(S.sel===eid) renderDetail(); }
+    });
+  }
+  function enrichDraft(cid) {
+    var eid=S.sel, drafts=(S.data.drafts||[]).filter(function(d){return d.event_id===eid;});
+    if(enrichBusy[eid] || !drafts.length) return;
+    var target=(enrichInputs[eid]||{}).draft || drafts[0].draft_id;
+    enrichBusy[eid]=true; enrichError[eid]='초안의 새 버전을 작성하고 있습니다…'; renderDetail();
+    api('api/draft/revise',{method:'POST',body:{draft_id:target,enrichment_id:cid}}).then(function(r){
+      enrichBusy[eid]=false;
+      if(r.status===200 && r.body.ok) { toast('보강 내용을 새 초안 버전에 반영했습니다'); reload().then(function(){openDraft(target);}); }
+      else { enrichError[eid]=(r.body||{}).error||'초안에 반영하지 못했습니다.'; if(S.sel===eid) renderDetail(); }
+    });
+  }
+  document.addEventListener('toggle',function(ev){
+    if(ev.target.id!=='enrichmentPanel' || !S.sel) return;
+    enrichOpen[S.sel]=ev.target.open;
+    if(ev.target.open && !enrichState[S.sel]) { enrichState[S.sel]={messages:[],candidates:[]}; loadEnrichment(S.sel); }
+  },true);
+  document.addEventListener('input',function(ev){
+    var field=ev.target.dataset && ev.target.dataset.enrichInput;
+    if(field && S.sel) { enrichInputs[S.sel]=enrichInputs[S.sel]||{}; enrichInputs[S.sel][field]=ev.target.value; }
+  });
+
   function renderDetail() {
     if (!S.sel) return;
     var it = itemById(S.sel);
@@ -1090,27 +1474,40 @@
     if (it.forced) flags += '<span class="flag forced">직접 골랐음</span>';
     if (it.near_miss && st0.key !== 'rej') flags += '<span class="flag">앞으로 뺀 방향</span>';
     if (it.decision === 'INVALIDATED' && it.invalidated_by) flags += '<span class="flag">원문 바뀜 ' + esc(it.invalidated_by) + '</span>';
-    var openEv = !!S.evidence[it.event_id];
+    var openEv = !it.material_brief && !!S.evidence[it.event_id];
     var prov = [it.source, it.published_at].filter(Boolean).map(esc).join(' · ');
     var body = '<div class="detail">' +
       warnHtml(it) +
       '<h1 class="dtitle">' + esc(it.title || '(제목 없음)') + '</h1>' +
       (prov ? '<p class="dmeta">' + prov + '</p>' : '') +
       (flags ? '<div class="flags">' + flags + '</div>' : '') +
-      anglesHtml(it) +
+      (it.material_brief ? materialBriefHtml(it) : claimsHtml(it)) +
+      (it.verdict === 'UNJUDGED' ? '' : anglesHtml(it)) +
       primaryHtml(it) +
+      ((it.verdict !== 'UNJUDGED' && (isSilent(it) || (!it.material_brief && !it.forced && it.decision !== 'APPROVED'))) ? '<button class="btn" type="button" data-act="reanalyze" data-eid="' + esc(it.event_id) + '"' + (S.retrying ? ' disabled' : '') + '>전체 자료로 다시 분석</button>' : '') +
+      (S.retryResult[it.event_id] ? '<p class="retryresult" role="status">' + esc(S.retryResult[it.event_id]) + '</p>' : '') +
+      sourceHtml(it) + enrichmentHtml(it) + (it.material_brief ? materialReviewHtml(it) : '') +
       '<div class="secondary">' +
         '<button class="linkbtn" type="button" data-act="reject_temp" data-eid="' + esc(it.event_id) + '"' +
           (isSilent(it) ? '' : '') + '>나중에</button>' +
-        '<button class="linkbtn" type="button" data-evidence="' + esc(it.event_id) + '" aria-expanded="' + (openEv ? 'true' : 'false') + '">' +
-          '근거·반론 보기 <span class="caret">▾</span></button>' +
+        (!it.material_brief ? '<button class="linkbtn" type="button" data-evidence="' + esc(it.event_id) + '" aria-expanded="' + (openEv ? 'true' : 'false') + '">' +
+          '사례·반론·질문 <span class="caret">▾</span></button>' : '') +
       '</div>' +
       '<div class="evidence" ' + (openEv ? '' : 'hidden') + ' id="evidenceBox">' + (openEv ? evidenceHtml(it) : '') + '</div>' +
       '</div>';
     $('#detailBody').innerHTML = body;
   }
 
+  function clearTokenInputs() {
+    $('#keyInput').value = ''; $('#patInput').value = '';
+  }
   function openDetail(eid) {
+    clearTokenInputs();
+    var item = itemById(eid);
+    if (item && !matchFilter(item, S.filter)) S.filter = 'all';
+    var index = inboxItems().findIndex(function (it) { return it.event_id === eid; });
+    if (index >= 0) S.inboxPage = Math.floor(index / LIST_PAGE_SIZE) + 1;
+    switchTab('inbox');
     S.sel = eid;
     S.view = 'detail';
     $('#view-desk').hidden = true;
@@ -1120,6 +1517,7 @@
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
   function goDesk() {
+    clearTokenInputs();
     S.view = 'desk';
     S.sel = null;
     closeMenus();
@@ -1135,9 +1533,7 @@
     $('#view-detail').hidden = true;
     $('#view-desk').hidden = true;
     $('#view-settings').hidden = false;
-    $('#keyInput').value = getKey();
-    var patInput = $('#patInput');
-    if (patInput) patInput.value = getPat();
+    clearTokenInputs(); // Never copy a saved credential into the document.
     renderSettings();
     renderSources();
     renderPatline();
@@ -1160,6 +1556,19 @@
     return '<span class="scorechip ' + (pass ? 'pass' : 'fail') + '">' + esc(score.verdict || '') + ' ' +
       Number(score.total).toFixed(1) + '</span>';
   }
+  function styleReviewHtml(score) {
+    var rows = Object.values((score || {}).fun_scores || {});
+    if (!rows.length) return '';
+    var labels = { applied: '반영 확인', needs_work: '보완 필요', unchecked: '검토 미완료', not_applicable: '수정 요청으로 제외' };
+    var summary = rows.map(function (r) { return r.name + ' · ' + (labels[r.status] || '검토 미완료'); }).join(' / ');
+    return '<details class="style-review" style="margin:12px 0"><summary>스타일 검토 · ' + esc(summary) + '</summary>' +
+      '<p class="meta">별도 AI 검토 · 인용 문장은 본문과 대조했습니다. 재미의 효과는 독자에 따라 다를 수 있습니다.</p>' +
+      rows.map(function (r) {
+        return '<p><strong>' + esc(r.name) + ' · ' + esc(labels[r.status] || '검토 미완료') + '</strong><br>' + esc(r.reason || '') + '</p>' +
+          (r.evidence || []).map(function (q) { return '<blockquote>' + esc(q) + '</blockquote>'; }).join('');
+      }).join('') +
+      ((score.style_review || {}).repair_attempted ? '<p class="meta">' + (score.style_review.repair_used ? '스타일을 한 번 보완하고 다시 검토했습니다.' : '보완을 시도했지만 개선을 확인하지 못해 보완 전 초안을 유지했습니다.') + '</p>' : '') + '</details>';
+  }
   function draftVersions(d) {
     return (d.revisions || []).filter(function (r) { return r.kind === 'draft'; });
   }
@@ -1181,6 +1590,7 @@
           '<div class="tbody" id="tb-' + esc(r.rev_id) + '" hidden>' +
             '<div class="draft-text">' + paras(r.content) + '</div>' +
             '<button class="btn" type="button" data-act="copy_rev" data-draft="' + esc(d.draft_id) + '" data-rev="' + esc(r.rev_id) + '">복사</button>' +
+            '<button class="btn ghost" type="button" data-act="restore_rev" data-draft="' + esc(d.draft_id) + '" data-rev="' + esc(r.rev_id) + '">이 버전 복원</button>' +
           '</div></div>');
       } else if (r.kind === 'instruction') {
         edits += 1;
@@ -1190,8 +1600,27 @@
       }
     });
     if (!rows.length) return '';
-    return '<div class="sect-h">대화 기록<span style="margin-left:auto;text-transform:none">' + edits + '회 수정</span></div>' +
-      '<div class="thread">' + rows.join('') + '</div>';
+    return '<details style="margin-top:16px"><summary>이전 버전 · ' + edits + '회 다시 쓰기</summary>' +
+      '<div class="thread">' + rows.join('') + '</div></details>';
+  }
+  function draftReferencesHtml(d) {
+    var refs = d.references || {}, display = d.display || {};
+    return '<div class="draft-refs" style="margin-top:16px;padding:12px;border:1px solid var(--rule);border-radius:8px">' +
+      '<span class="meta">초안에 포함 · 화면·복사·발행에 적용</span>' +
+      '<div style="display:flex;gap:20px;margin-top:8px;flex-wrap:wrap">' +
+      '<label><input data-lpignore="true" data-1p-ignore autocomplete="off" type="checkbox" data-draft-display="' + esc(d.draft_id) + '" data-field="source"' + (display.source ? ' checked' : '') + (!refs.url && !(refs.sources || []).length ? ' disabled' : '') + '> 출처</label>' +
+      '<label><input data-lpignore="true" data-1p-ignore autocomplete="off" type="checkbox" data-draft-display="' + esc(d.draft_id) + '" data-field="quotes"' + (display.quotes ? ' checked' : '') + (!(refs.quotes || []).length ? ' disabled' : '') + '> 짧은 인용</label></div>' +
+      (!(refs.quotes || []).length ? '<p class="meta">원문과 일치하는 인용이 없어 인용 토글을 사용할 수 없습니다.</p>' : '') +
+      '<details style="margin-top:8px"><summary>별도 보관한 출처·인용</summary><p>' + esc(refs.title || '원자료 없음') + '</p>' +
+      (refs.url ? '<p style="overflow-wrap:anywhere">' + esc(refs.url) + '</p>' : '') +
+      (refs.quotes || []).map(function (q) { return '<p>“' + esc(q) + '”</p>'; }).join('') + '</details></div>';
+  }
+  function publishControlsHtml(d) {
+    var busy = d.publishing || S.publishing === d.draft_id;
+    var label = busy ? '발행 중…' : d.published ? '발행 완료' : d.publication && d.publication.url ? '변경 내용 발행' : 'GitHub Pages에 발행';
+    return '<button class="btn" type="button" data-act="publish_draft" data-draft="' + esc(d.draft_id) + '"' + (busy || d.published ? ' disabled' : '') + '>' + label + '</button>' +
+      '<div class="pubmsg" id="pub-' + esc(d.draft_id) + '">' +
+      (d.publication && d.publication.url ? '<a href="' + esc(d.publication.url) + '" target="_blank" rel="noopener noreferrer">발행한 글 보기</a>' + (d.published ? '' : ' · 이후 변경 사항이 있습니다') : '') + '</div>';
   }
   function draftHtml(d) {
     var open = !!S.draftsOpen[d.draft_id];
@@ -1200,10 +1629,11 @@
     var body = latest ? latest.content : (d.content || '');
     var score = latest ? latest.score : d.score;
     var vno = versions.length || 1;
-    var meta = '초안 · ' + esc(fmtWhen(d.created_at));
+    var stateLabel = d.published ? '발행 완료' : d.publication && d.publication.url ? '발행 후 수정' : '작성 중';
+    var meta = '<span class="st-flag' + (d.published ? ' tone-good' : '') + '">' + stateLabel + '</span>';
     return '<article class="dritem' + (open ? ' open' : '') + '" data-draft-card="' + esc(d.draft_id) + '">' +
       '<button class="row" type="button" data-dtoggle="' + esc(d.draft_id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-        '<span class="rowtext"><span class="meta">' + meta + (score && score.total != null ? ' · ' + esc(score.verdict || '') + ' ' + Number(score.total).toFixed(1) : '') + '</span>' +
+        '<span class="rowtext"><span class="row-meta"><span class="meta">' + meta + '</span><span class="meta row-date">' + esc(fmtWhen(d.created_at)) + '</span></span>' +
         '<span class="rowtitle">' + esc(d.title || '(제목 없음)') + '</span></span>' +
         '<span class="vtag">v' + vno + '</span><span class="chev">›</span>' +
       '</button>' +
@@ -1211,34 +1641,45 @@
         '<div class="drow"><span class="meta" style="margin:0">최신 초안 v' + vno + '</span>' + scoreChip(score) +
           '<span style="margin-left:auto;display:flex;gap:6px">' +
             '<button class="btn" type="button" data-act="copy_draft" data-draft="' + esc(d.draft_id) + '">복사</button>' +
-            '<button class="btn ghost" type="button" data-act="redo_draft" data-draft="' + esc(d.draft_id) + '">다시 쓰기</button>' +
           '</span>' +
         '</div>' +
         '<div class="pubrow">' +
-          '<button class="btn" type="button" data-act="publish_draft" data-draft="' + esc(d.draft_id) + '">GitHub Pages에 발행</button>' +
-          '<div class="pubmsg" id="pub-' + esc(d.draft_id) + '"></div>' +
+          publishControlsHtml(d) +
         '</div>' +
         '<div class="draft-text">' + paras(body) + '</div>' +
+        styleReviewHtml(score) +
+        '<div class="draft-attachment" aria-live="polite" style="overflow-wrap:anywhere">' + paras(d.attachment_text || '') + '</div>' +
+        draftReferencesHtml(d) +
+        '<div class="reviseform" role="group" aria-label="초안 다시 쓰기" data-revise="' + esc(d.draft_id) + '">' +
+          '<input type="text" name="draft_edit_instruction" autocomplete="off" data-1p-ignore data-lpignore="true" aria-label="수정 요청 (선택)" maxlength="400" placeholder="수정 요청 (선택) · 예: 도입을 짧게" />' +
+          '<button class="btn primary" type="button" data-act="rewrite_draft" data-draft="' + esc(d.draft_id) + '">다시 쓰기</button>' +
+        '</div>' +
+        '<p class="meta">원문 전체와 저장된 최신 작성 설정을 사용합니다. 요청을 비우면 새로 씁니다.</p>' +
+        (latest && latest.comment ? '<p class="meta">' + esc(latest.comment) + '</p>' : '') +
         threadHtml(d) +
-        '<form class="reviseform" data-revise="' + esc(d.draft_id) + '">' +
-          '<input type="text" maxlength="400" placeholder="한 줄 수정 지시 · 예: 첫 문단을 절반으로, 수치는 앞으로" />' +
-          '<button class="btn primary" type="submit">보내기</button>' +
-        '</form>' +
       '</div></article>';
   }
   function renderDrafts() {
     var d = S.data;
     if (!d) return;
-    var list = d.drafts || [];
+    S.draftListDirty = false;
+    var all = d.drafts || [];
+    var list = pageItems(filteredDrafts(), 'drafts');
+    $all('[data-draft-filter]').forEach(function (button) {
+      button.setAttribute('aria-pressed', button.dataset.draftFilter === S.draftFilter ? 'true' : 'false');
+    });
     var cnt = $('#draftCount');
-    if (cnt) cnt.textContent = list.length ? String(list.length) : '';
+    if (cnt) cnt.textContent = all.length ? String(all.length) : '';
     var box = $('#draftList');
     if (!box) return;
     if (!list.length) {
-      box.innerHTML = '<div class="empty">아직 초안이 없습니다.<br>글감을 열어 방향을 고르고 <b>초안 쓰기</b>를 누르면 여기 쌓입니다.</div>';
+      box.innerHTML = '<div class="empty">' + (S.draftFilter === 'unpublished' ? '발행 대기 중인 초안이 없습니다.' : '아직 초안이 없습니다.<br>글감을 열어 방향을 고르고 <b>초안 쓰기</b>를 누르면 여기 쌓입니다.') + '</div>';
       return;
     }
     box.innerHTML = list.map(draftHtml).join('');
+  }
+  function filteredDrafts() {
+    return (S.data.drafts || []).filter(function (d) { return S.draftFilter !== 'unpublished' || !d.published; });
   }
   function toggleDraft(id) {
     var card = document.querySelector('[data-draft-card="' + cssq(id) + '"]');
@@ -1268,6 +1709,14 @@
     });
   }
   function openDraft(id) {
+    var index = filteredDrafts().findIndex(function (d) { return d.draft_id === id; });
+    if (index < 0 && S.draftFilter !== 'all') {
+      S.draftFilter = 'all';
+      index = filteredDrafts().findIndex(function (d) { return d.draft_id === id; });
+    }
+    if (index < 0) { toast('초안을 찾을 수 없습니다'); return; }
+    S.draftsPage = Math.floor(index / LIST_PAGE_SIZE) + 1;
+    if (S.view !== 'desk') goDesk();
     S.draftsOpen = {}; S.draftsOpen[id] = true;
     switchTab('drafts');
     renderDrafts();
@@ -1275,9 +1724,10 @@
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function copyDraft(id) {
+    if (S.displaySaving) { toast('출처·인용 설정을 저장하는 중입니다'); return; }
     var d = (S.data.drafts || []).filter(function (x) { return x.draft_id === id; })[0];
     if (!d) return;
-    copyText(d.content || '').then(function () {
+    copyText(d.composed_content || d.content || '').then(function () {
       toast('최신 초안을 복사했습니다');
     }, function () {
       toast('복사를 막혔습니다 · 본문을 길게 눌러 복사하세요');
@@ -1294,31 +1744,53 @@
       toast('복사를 막혔습니다 · 본문을 길게 눌러 복사하세요');
     });
   }
-  function redoDraft(id) {
+  function setDraftDisplay(input) {
+    var id = input.dataset.draftDisplay;
     var d = (S.data.drafts || []).filter(function (x) { return x.draft_id === id; })[0];
     if (!d) return;
-    var item = itemById(d.event_id);
-    makeDraft(d.event_id, item ? (Number(item.chosen_angle_id) || 1) : 1, item ? (item.chosen_note || '') : '');
+    if (S.displaySaving) { input.checked = !!(d.display || {})[input.dataset.field]; return; }
+    var display = Object.assign({ source: false, quotes: false }, d.display || {});
+    display[input.dataset.field] = input.checked;
+    S.displaySaving = true;
+    api('api/draft/display', { method: 'POST', body: Object.assign({ draft_id: id }, display) }).then(function (r) {
+      S.displaySaving = false;
+      if (r.status !== 200 || !r.body || !r.body.ok) {
+        input.checked = !!(d.display || {})[input.dataset.field];
+        toast((r.body || {}).error || '표시 설정을 저장하지 못했습니다'); return;
+      }
+      Object.assign(d, r.body.draft);
+      var card = input.closest('[data-draft-card]');
+      if (card) {
+        card.querySelector('.draft-attachment').innerHTML = paras(d.attachment_text || '');
+        card.querySelector('.pubrow').innerHTML = publishControlsHtml(d);
+      }
+    });
+  }
+  function restoreDraft(id, rev) {
+    if (S.revising) { toast('다시 쓰기가 끝난 후 복원해 주세요'); return; }
+    api('api/draft/restore', { method: 'POST', body: { draft_id: id, rev_id: rev } }).then(function (r) {
+      if (r.status !== 200 || !r.body || !r.body.ok) { toast((r.body || {}).error || '복원하지 못했습니다'); return; }
+      toast('선택한 버전을 새 버전으로 복원했습니다'); reload();
+    });
   }
   function reviseDraft(draftId, instruction) {
     instruction = String(instruction || '').trim();
-    if (!instruction) { toast('어떻게 고칠지 한 줄로 적어 주세요'); return; }
     if (S.revising) { toast('수정 중입니다 · 잠시만요'); return; }
     if (!hasKey()) {
       toast('설정에서 Gemini 키를 넣으면 대화로 고칠 수 있습니다');
       return;
     }
     S.revising = draftId;
-    var form = document.querySelector('form[data-revise="' + cssq(draftId) + '"]');
+    var form = document.querySelector('.reviseform[data-revise="' + cssq(draftId) + '"]');
     var btn = form ? form.querySelector('button') : null;
     var inp = form ? form.querySelector('input') : null;
-    if (btn) { btn.disabled = true; btn.textContent = '수정 중…'; }
+    if (btn) { btn.disabled = true; btn.textContent = '작성·검토 중…'; }
     if (inp) inp.disabled = true;
     api('api/draft/revise', { method: 'POST', body: { draft_id: draftId, instruction: instruction } }).then(function (r) {
       S.revising = null;
       var b = r.body || {};
       if (r.status !== 200 || !b.ok) {
-        if (btn) { btn.disabled = false; btn.textContent = '보내기'; }
+        if (btn) { btn.disabled = false; btn.textContent = '다시 쓰기'; }
         if (inp) inp.disabled = false;
         if (b.code === 'no_key') toast('설정에서 Gemini 키를 넣으면 대화로 고칠 수 있습니다');
         else toast(b.error || '수정하지 못했습니다');
@@ -1326,7 +1798,7 @@
       }
       S.draftsOpen = {}; S.draftsOpen[draftId] = true;
       toast(b.response_comment || '수정했습니다');
-      reload();
+      reload().then(function () { openDraft(draftId); });
     });
   }
 
@@ -1344,16 +1816,25 @@
 
   /* ---------- 설정: 원장 ---------- */
   function renderLedger() {
-    var d = S.data;
-    if (!d) return;
     var box = $('#ledgerList');
     if (!box) return;
-    box.innerHTML = (d.ledger || []).map(function (e) {
-      return '<div class="lentry"><span class="lid">' + esc(e.id) + ' · ' + esc(e.published_at || '') + '</span>' +
-        '<strong>' + esc(e.title) + '</strong>' +
-        '<p>' + esc(e.thesis || '') + '</p>' +
-        '<p style="font-family:var(--mono);font-size:10px">' + esc((e.tags || []).join(' · ')) + '</p></div>';
-    }).join('') || '<div class="empty">이미 쓴 글 목록이 비어 있습니다.</div>';
+    var seq = S.publicationRequest = (S.publicationRequest || 0) + 1;
+    box.innerHTML = '<p class="meta">발행 목록을 불러오는 중…</p>';
+    api('api/publications?page=' + (S.publicationPage || 1) + '&q=' + encodeURIComponent(S.publicationQuery || '')).then(function (r) {
+      if (seq !== S.publicationRequest) return;
+      var b = r.body || {};
+      if (r.status !== 200 || !b.ok) { box.textContent = b.error || '발행 목록을 불러오지 못했습니다'; return; }
+      S.publicationPage = b.page;
+      box.innerHTML = '<p class="meta">' + b.total + '개 · ' + b.page + ' / ' + b.pages + '페이지</p>' +
+        ((b.entries || []).map(function (e) {
+          return '<div class="lentry"><span class="lid">' + esc(fmtWhen(e.published_at)) + '</span><strong>' + esc(e.title) + '</strong>' +
+            '<p>' + esc(e.summary || '') + '</p><div class="btnrow">' +
+            (/^https?:\/\//i.test(e.url || '') ? '<a class="btn" href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer">발행한 글 보기</a>' : '') +
+            '<button class="btn" type="button" data-act="show_draft" data-draft="' + esc(e.draft_id) + '">초안 열기</button></div></div>';
+        }).join('') || '<div class="empty">' + (b.query ? '검색 결과가 없습니다.' : '아직 이 앱에서 발행한 글이 없습니다.') + '</div>') +
+        '<div class="btnrow"><button class="btn" type="button" data-publication-page="' + (b.page - 1) + '"' + (b.page <= 1 ? ' disabled' : '') + '>이전</button>' +
+        '<button class="btn" type="button" data-publication-page="' + (b.page + 1) + '"' + (b.page >= b.pages ? ' disabled' : '') + '>다음</button></div>';
+    });
   }
 
   /* ---------- 설정: 루브릭 ---------- */
@@ -1375,7 +1856,7 @@
   function promptPanel(item) {
     return '<div class="rprompt" id="rp-' + esc(item.id) + '" hidden>' +
       '<div class="rdesc">' + esc(item.description || '') + (item.anchor ? ' · 90~100: ' + esc(item.anchor) : '') + '</div>' +
-      '<textarea data-rubric-prompt="' + esc(item.id) + '" placeholder="이 항목에서 특별히 원하는 것을 한두 문장으로">' + esc(item.override || '') + '</textarea>' +
+      '<textarea data-lpignore="true" data-1p-ignore autocomplete="off" data-rubric-prompt="' + esc(item.id) + '" placeholder="이 항목에서 특별히 원하는 것을 한두 문장으로">' + esc(item.override || '') + '</textarea>' +
       '<div class="btnrow"><button class="btn primary" type="button" data-rubric-save="' + esc(item.id) + '">저장</button>' +
       '<button class="btn ghost" type="button" data-rubric-clear="' + esc(item.id) + '">지우기</button></div></div>';
   }
@@ -1413,13 +1894,12 @@
     $('#rubricFun').innerHTML = '<div class="rgroup"><div class="rgroup-head"><h4>재미 · 스타일</h4><span>점수 미합산</span></div>' + funRows + '</div>';
     $('#rubricMemo').innerHTML = '<div class="memohead"><h4>전체 추가 지침</h4>' +
       '<button class="btn primary" type="button" id="memoSave">저장</button></div>' +
-      '<textarea id="memoInput" maxlength="1200" placeholder="자료 고르기와 초안 쓰기에 늘 적용할 규칙 (예: 숫자는 문단 첫 문장에만, 고유명사는 원문 표기 그대로)">' +
+      '<textarea data-lpignore="true" data-1p-ignore autocomplete="off" id="memoInput" maxlength="1200" placeholder="자료 고르기와 초안 쓰기에 늘 적용할 규칙 (예: 숫자는 문단 첫 문장에만, 고유명사는 원문 표기 그대로)">' +
       esc(state.memo || '') + '</textarea>';
   }
   function renderSettings() {
     renderKeyline();
     renderRubric();
-    renderLedger();
   }
 
   /* ---------- 판정 ---------- */
@@ -1492,7 +1972,7 @@
     if (S.drafting) { toast('초안을 쓰는 중입니다'); return; }
     if (!hasKey()) { toast('설정에서 Gemini 키를 넣으면 초안이 자동으로 써집니다'); return; }
     S.drafting = true;
-    toast('초안 쓰는 중…');
+    toast('초안 작성·선택한 스타일 검토 중…');
     var body = { event_id: eid, note: note || '' };
     if (angleId) body.angle_id = angleId;
     api('api/draft', { method: 'POST', body: body }).then(function (r) {
@@ -1513,7 +1993,9 @@
       $('#view-detail').hidden = true;
       $('#view-desk').hidden = false;
       switchTab('drafts');
-      reload();
+      reload().then(function () {
+        if (b.draft && b.draft.draft_id) openDraft(b.draft.draft_id);
+      });
     });
   }
 
@@ -1575,6 +2057,7 @@
     box.className = 'qresult' + (r.kind ? ' ' + r.kind : '');
     box.innerHTML = (r.head ? '<div class="rhead">' + esc(r.head) + '</div>' : '') +
       '<div>' + esc(plain(r.text || '')) + '</div>' +
+      (r.collected ? sourceHtml(r.collected) : '') +
       (r.eventId ? '<div><button class="btn" type="button" data-jump="' + esc(r.eventId) + '">글감 열기 →</button></div>' : '');
   }
   function hideQuickResult() {
@@ -1592,8 +2075,8 @@
     if (!url) { toast('URL 한 줄을 넣어 주세요'); $('#qUrl').focus(); return; }
     btn.disabled = true;
     btn.textContent = '가는 중…';
-    showQuickResult({ head: '수집 중', text: '1차 검사 → AI 분석을 진행합니다.' });
-    api('api/analyze', { method: 'POST', body: { url: url, request_line: req } }).then(function (r) {
+    showQuickResult({ head: '수집 중', text: '전체 원문 확인 → 요약과 주요 재료 → 내 기준에 맞는 글쓰기 제안을 준비합니다.' });
+    analyzeMaterial({ method: 'POST', body: { url: url, request_line: req } }).then(function (r) {
       btn.disabled = false;
       btn.textContent = '글감 추가';
       var b = r.body || {};
@@ -1605,14 +2088,14 @@
           return;
         }
         if (b.code === 'no_key') {
-          showQuickResult({ kind: 'err', head: 'Gemini 키 없음 · 1차 검사만 마쳤습니다', text: '설정에서 Gemini 키를 넣으면 선별까지 진행합니다.' });
+          showQuickResult({ kind: 'err', head: 'Gemini 키가 필요합니다', text: '설정에서 Gemini 키를 넣으면 자료 전체를 분석합니다.', collected: b.collected });
           return;
         }
-        showQuickResult({ kind: 'err', head: '실패 · ' + (b.code || ('HTTP ' + r.status)), text: b.error || '글감을 추가하지 못했습니다.' });
+        showQuickResult({ kind: 'err', head: '실패 · ' + (b.code || ('HTTP ' + r.status)), text: b.error || '글감을 추가하지 못했습니다.', collected: b.collected });
         return;
       }
       if (b.blocked) {
-        showQuickResult({ head: '건너뜀 · 1차 검사에서 걸림 · ' + (b.event_id || ''), text: b.message || '' });
+        showQuickResult({ head: '수집 완료 · 자동 선별에서 제외 · ' + (b.event_id || ''), text: b.message || '', eventId: b.event_id || null });
       } else {
         showQuickResult({ kind: 'ok', head: verdictKo(b.verdict_detail || b.verdict) + ' · ' + (b.event_id || ''), text: b.message || '', eventId: b.event_id || null });
       }
@@ -1654,9 +2137,9 @@
     var btn = $('#analyzeBtn');
     btn.disabled = true;
     btn.textContent = '분석 중…';
-    S.result = { kind: 'silent', head: '분석 중', text: '1차 검사 → AI 분석을 진행합니다.', meta: '' };
+    S.result = { kind: 'silent', head: '분석 중', text: '전체 원문 확인 → 요약과 주요 재료 → 내 기준에 맞는 글쓰기 제안을 준비합니다.', meta: '' };
     renderAnalyzeResult();
-    api('api/analyze', { method: 'POST', body: payload }).then(function (r) {
+    analyzeMaterial({ method: 'POST', body: payload }).then(function (r) {
       S.analyzing = false;
       btn.disabled = false;
       btn.textContent = '글감 추가';
@@ -1686,10 +2169,10 @@
       if (b.blocked) {
         S.result = {
           kind: 'silent',
-          head: '건너뜀 · 1차 검사에서 걸림 · ' + (b.event_id || ''),
+          head: '새 제안 없음 · ' + (b.event_id || ''),
           text: b.message || '',
-          meta: '검사: ' + (((b.item && b.item.gate) || 'phase1') === 'phase1' ? '1차' : '2차'),
-          silentJump: true
+          meta: '중복·사용자 제외 확인',
+          event_id: b.event_id || null
         };
       } else {
         var fetchBit = b.fetch && b.fetch.method ? ' · 수집 ' + b.fetch.method : '';
@@ -1709,19 +2192,36 @@
   /* ---------- 초안 발행 (GitHub Pages) ---------- */
   function publishDraft(id, btn) {
     if (!id) return;
+    if (S.displaySaving) { toast('출처·인용 설정을 저장하는 중입니다'); return; }
+    if (S.publishing) { toast('발행이 진행 중입니다'); return; }
     var box = document.getElementById('pub-' + id);
     if (btn && btn.disabled) return;
+    S.publishing = id;
     if (btn) { btn.disabled = true; btn.textContent = '발행 중…'; }
     function reset() { if (btn) { btn.disabled = false; btn.textContent = 'GitHub Pages에 발행'; } }
     if (box) { box.className = 'pubmsg'; box.textContent = '올리는 중…'; }
     api('api/draft/publish', { method: 'POST', body: { draft_id: id } }).then(function (r) {
-      reset();
+      S.publishing = null;
       var b = r.body || {};
       if (r.status !== 200 || !b.ok) {
+        reset();
         if (box) { box.className = 'pubmsg err'; box.textContent = b.error || '발행하지 못했습니다.'; }
         toast('발행하지 못했습니다');
         return;
       }
+      var d = (S.data.drafts || []).filter(function (x) { return x.draft_id === id; })[0];
+      if (d && b.draft) Object.assign(d, b.draft);
+      S.draftListDirty = true;
+      renderSummary();
+      var card = document.querySelector('[data-draft-card="' + cssq(id) + '"]');
+      if (card && d) {
+        card.querySelector('.pubrow').innerHTML = publishControlsHtml(d);
+        var badge = card.querySelector('.row .st-flag');
+        if (badge) { badge.textContent = d.published ? '발행 완료' : '발행 후 수정'; badge.classList.toggle('tone-good', !!d.published); }
+        toast(b.already_published ? '이미 발행한 버전입니다' : 'GitHub Pages에 발행했습니다');
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = '발행 완료'; }
       if (box) {
         box.className = 'pubmsg';
         box.innerHTML = '발행했습니다 · <a href="' + esc(b.url) + '">' + esc(b.url) + '</a>' +
@@ -1770,7 +2270,10 @@
     var when = last.at ? fmtWhen(last.at) : '';
     el.innerHTML = (when
       ? '마지막 수집 ' + esc(when) + ' · 신규 ' + (sum.new || 0) + '건 · 중복 ' + (sum.duplicates || 0) + '건 · 오류 ' + (sum.errors || 0) + '건'
-      : '아직 수집 기록이 없습니다') + '<br>저장 위치 ' + esc(s.path || 'config/sources.yaml');
+      : '아직 수집 기록이 없습니다') +
+      ((last.duplicates || []).length ? '<details style="margin-top:8px"><summary>중복 ' + last.duplicates.length + '건 위치 확인</summary>' +
+        last.duplicates.map(function (d) { return '<p>' + esc(d.title || '') + '<br>' +
+          (d.event_id ? '<button class="linkbtn" type="button" data-open="' + esc(d.event_id) + '">글감 목록에서 보기</button>' : esc(d.location || '이전 수집 기록과 중복')) + '</p>'; }).join('') + '</details>' : '');
   }
   function toggleSource(id, on, btn) {
     if (btn && btn.disabled) return;
@@ -1822,6 +2325,7 @@
     el.innerHTML = line;
   }
   function switchTab(name) {
+    clearTokenInputs();
     S.tab = name;
     S.view = 'desk';
     S.sel = null;
@@ -1835,7 +2339,10 @@
     });
     $('#tab-inbox').hidden = name !== 'inbox';
     $('#tab-drafts').hidden = name !== 'drafts';
-    $('#inboxTools').style.visibility = name === 'inbox' ? 'visible' : 'hidden';
+    $('#tab-publications').hidden = name !== 'publications';
+    $('#inboxTools').hidden = name !== 'inbox';
+    if (name === 'drafts' && S.draftListDirty) renderDrafts();
+    if (name === 'publications') renderLedger();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
   function closeMenus() {
@@ -1857,7 +2364,9 @@
     if (!S.data) return;
     renderInbox();
     renderDrafts();
+    renderSummary();
     renderSettings();
+    if (S.tab === 'publications' && S.view === 'desk') renderLedger();
     if (S.view === 'settings') { renderSources(); renderPatline(); }
     if (S.view === 'detail') renderDetail();
   }
@@ -1867,23 +2376,65 @@
     var t = ev.target;
     var hit;
 
+    if ((hit = t.closest && t.closest('[data-enrich-send]'))) { sendEnrichment(false); return; }
+    if ((hit = t.closest && t.closest('[data-enrich-fetch]'))) { sendEnrichment(true); return; }
+    if ((hit = t.closest && t.closest('[data-enrich-apply]'))) { applyEnrichment(hit.dataset.enrichApply, hit.dataset.action); return; }
+    if ((hit = t.closest && t.closest('[data-enrich-draft]'))) { enrichDraft(hit.dataset.enrichDraft); return; }
     /* 메뉴 밖 클릭 → 닫기 */
     if (!(t.closest && (t.closest('#filterMenu') || t.closest('#filterBtn') || t.closest('#dotsMenu') || t.closest('#dotsBtn')))) {
       closeMenus();
     }
 
     if ((hit = t.closest && t.closest('.tab'))) { switchTab(hit.dataset.tab); return; }
+    if ((hit = t.closest && t.closest('#quickToggle'))) {
+      var form = $('#quickForm');
+      form.hidden = !form.hidden;
+      hit.setAttribute('aria-expanded', form.hidden ? 'false' : 'true');
+      hit.textContent = form.hidden ? '＋ 글감 추가' : '닫기';
+      if (!form.hidden) $('#qUrl').focus();
+      return;
+    }
+    if ((hit = t.closest && t.closest('[data-stat]'))) {
+      if (hit.dataset.stat === 'pending') {
+        S.filter = 'pending'; S.inboxPage = 1; switchTab('inbox'); renderInbox();
+      } else if (hit.dataset.stat === 'unpublished') {
+        S.draftFilter = 'unpublished'; S.draftsPage = 1; switchTab('drafts'); renderDrafts();
+      } else {
+        S.publicationQuery = ''; S.publicationPage = 1; $('#publicationQuery').value = ''; switchTab('publications');
+      }
+      return;
+    }
+    if ((hit = t.closest && t.closest('[data-draft-filter]'))) {
+      S.draftFilter = hit.dataset.draftFilter; S.draftsPage = 1; renderDrafts(); return;
+    }
+    if ((hit = t.closest && t.closest('[data-list-page]'))) {
+      if (hit.disabled) return;
+      var name = hit.dataset.listPage;
+      S[name + 'Page'] = Number(hit.dataset.page);
+      if (name === 'inbox') renderInbox(); else renderDrafts();
+      var pager = $('#' + name + 'Pager');
+      pager.querySelector('[role="status"]').focus({ preventScroll: true });
+      pager.scrollIntoView({ block: 'start', behavior: 'auto' });
+      return;
+    }
     if ((hit = t.closest && t.closest('#settingsBtn'))) { openSettings(); return; }
     if ((hit = t.closest && t.closest('#settingsBack'))) { goDesk(); return; }
     if ((hit = t.closest && t.closest('#backBtn'))) { goDesk(); return; }
     if ((hit = t.closest && t.closest('#addClose'))) { closeAdd(); return; }
     if ((hit = t.closest && t.closest('[data-src-toggle]'))) { toggleSource(hit.dataset.srcToggle, hit.dataset.srcOn === '1', hit); return; }
     if ((hit = t.closest && t.closest('#sourceCollect'))) { collectNow(); return; }
+    if ((hit = t.closest && t.closest('#publicationSearch'))) {
+      S.publicationQuery = $('#publicationQuery').value.trim(); S.publicationPage = 1; renderLedger(); return;
+    }
+    if ((hit = t.closest && t.closest('[data-publication-page]'))) {
+      S.publicationPage = Number(hit.dataset.publicationPage); renderLedger(); return;
+    }
     if (t.id === 'overlay') { closeAdd(); closeMenus(); return; }
 
     if ((hit = t.closest && t.closest('#filterBtn'))) { toggleMenu($('#filterMenu'), $('#filterBtn')); return; }
     if ((hit = t.closest && t.closest('[data-filter]'))) {
       S.filter = hit.dataset.filter;
+      S.inboxPage = 1;
       closeMenus();
       renderInbox();
       return;
@@ -1949,6 +2500,7 @@
       var eid = hit.dataset.eid;
       closeMenus();
       if (kind === 'force_adopt') { doForceAdopt(eid); return; }
+      if (kind === 'reanalyze') { reanalyzeItem(eid); return; }
       if (kind === 'draft') {
         var it4 = itemById(eid);
         var s4 = it4 ? selOf(it4) : { angle_id: 1, note: '' };
@@ -1959,7 +2511,12 @@
       if (kind === 'copy_draft') { copyDraft(hit.dataset.draft); return; }
       if (kind === 'publish_draft') { publishDraft(hit.dataset.draft, hit); return; }
       if (kind === 'copy_rev') { copyRev(hit.dataset.draft, hit.dataset.rev); return; }
-      if (kind === 'redo_draft') { redoDraft(hit.dataset.draft); return; }
+      if (kind === 'restore_rev') { restoreDraft(hit.dataset.draft, hit.dataset.rev); return; }
+      if (kind === 'rewrite_draft') {
+        var rewriteInput = hit.closest('[data-revise]').querySelector('input');
+        reviseDraft(hit.dataset.draft, rewriteInput ? rewriteInput.value : '');
+        return;
+      }
       doDecide(eid, kind);
       return;
     }
@@ -1976,6 +2533,7 @@
       closeAdd();
       S.result = null;
       S.filter = 'silent';
+      S.inboxPage = 1;
       renderInbox();
       return;
     }
@@ -1983,7 +2541,9 @@
     /* 설정: 키 */
     if (t.id === 'keySave') {
       var v = $('#keyInput').value.trim();
+      if (!v) { toast('새 키를 붙여 넣어 주세요. 기존 키는 유지됩니다.'); return; }
       setKey(v);
+      $('#keyInput').value = '';
       renderKeyline();
       toast(v ? '이 기기에만 키를 저장했습니다' : '키를 비웠습니다');
       return;
@@ -1997,7 +2557,9 @@
     }
     if (t.id === 'patSave') {
       var pv = $('#patInput').value.trim();
+      if (!pv) { toast('새 PAT를 붙여 넣어 주세요. 기존 PAT는 유지됩니다.'); return; }
       setPat(pv);
+      $('#patInput').value = '';
       renderPatline();
       toast(pv ? '이 기기에만 PAT를 저장했습니다' : 'PAT를 비웠습니다');
       return;
@@ -2050,6 +2612,7 @@
 
   document.addEventListener('change', function (ev) {
     var t = ev.target;
+    if (t.dataset.draftDisplay) { setDraftDisplay(t); return; }
     if (t.type === 'radio' && t.name && t.name.indexOf('ang-') === 0) {
       var eid = t.name.slice(4);
       var block = t.closest('.angleblock');
@@ -2080,19 +2643,24 @@
     }
   });
 
-  document.addEventListener('submit', function (ev) {
-    var form = ev.target;
-    if (!form || !form.dataset) return;
-    if (form.dataset.revise) {
-      ev.preventDefault();
-      var input = form.querySelector('input');
-      reviseDraft(form.dataset.revise, input ? input.value : '');
-    }
-  });
-
-  $('#analyzeForm').addEventListener('submit', submitAnalyze);
-  $('#quickForm').addEventListener('submit', submitQuick);
+  $('#analyzeBtn').addEventListener('click', submitAnalyze);
+  $('#quickAddBtn').addEventListener('click', submitQuick);
   document.addEventListener('keydown', function (ev) {
+    // No form submission: password managers must not treat a rewrite as a login.
+    var input = ev.target;
+    if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229 && input.matches('input')) {
+      if (input.closest('#quickForm')) { ev.preventDefault(); submitQuick(ev); return; }
+      if (input.closest('#analyzeForm')) { ev.preventDefault(); submitAnalyze(ev); return; }
+    }
+    if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229 && input.id === 'publicationQuery') {
+      ev.preventDefault(); S.publicationQuery = input.value.trim(); S.publicationPage = 1; renderLedger(); return;
+    }
+    if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229 &&
+        input.matches && input.matches('.reviseform input')) {
+      ev.preventDefault();
+      reviseDraft(input.closest('[data-revise]').dataset.revise, input.value);
+      return;
+    }
     if (ev.key === 'Escape') { closeMenus(); if (S.addOpen) closeAdd(); }
   });
 

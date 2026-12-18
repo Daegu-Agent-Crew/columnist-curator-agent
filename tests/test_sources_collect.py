@@ -209,7 +209,9 @@ def test_collect_without_key_skips_ai_and_stays_free(project: Path, monkeypatch)
     assert _collected(project)[before]["verdict"] == "UNJUDGED"
 
 
-def test_collect_offline_without_cache_reports_reason(project: Path):
+def test_collect_offline_without_cache_reports_reason(project: Path, tmp_path, monkeypatch):
+    # Local user collection may have populated the repository cache copied by project.
+    monkeypatch.setattr(S, "feed_cache_path", lambda *_args: tmp_path / "missing-feed.xml")
     report = S.collect(project, offline=True)  # 실제 fetch_feed — 저장된 피드가 없다
     assert report["summary"]["errors"] == 1
     assert "오프라인" in report["errors"][0]["error"]

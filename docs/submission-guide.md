@@ -1,3 +1,6 @@
+> **과거 버전 설명서입니다.** 현재 미니앱은 전체 자료를 읽는 Deep Agents 경로로 개편됐습니다.
+> 아래 8쪽 문서와 기존 PDF를 최신 제출본으로 사용하지 마세요. 현재 구현과 한계는 [material-workflow.md](material-workflow.md)를 확인하세요.
+
 # Constitutional Curator — 제출 설명서 (8쪽)
 
 > **2026 LangChain Personal Agent Hackathon** 출품 설명서 · A4 8쪽

@@ -213,6 +213,9 @@ def _extract(
             file_data_key=api_key, file_data_timeout=file_data_timeout,
         )
     resp = fetch(url, cookies=cookies)
+    from .geeknews import is_topic, extract_topic
+    if is_topic(url):
+        return extract_topic(url, resp)
     if media == adapters.MEDIA_GITHUB:
         return adapters.extract_github(url, resp, cookies=cookies)
     if media == adapters.MEDIA_THREADS:

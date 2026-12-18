@@ -130,6 +130,11 @@ def _seed_draft(mini) -> str:
             "AI 도구를 허용한 개발자의 작업 시간은 19% 늘었다.\n\nMETR 실험은 2025년 2월부터 6월까지 16명에게 246개 과제를 줬다.\n\n반면 표본이 작다는 반론이 있다.\n\n따라서 측정값을 본다.",
             "offline:draft-template",
         )
+        with mini._tx(conn):
+            items = mini._kv_get(conn, "items", {})
+            item = items.setdefault("EV-1001", {})
+            item.update(title="METR 실험", body=draft["content"], source_body=draft["content"])
+            mini._kv_set(conn, "items", items)
     finally:
         conn.close()
     return draft["draft_id"]
@@ -186,7 +191,7 @@ def test_revise_empty_result_and_unknown_draft(client, mini, monkeypatch):
     assert res.get_json()["code"] == "not_found"
 
     res = client.post("/api/draft/revise", json={"draft_id": draft_id, "instruction": "  ", "gemini_key": "k"})
-    assert res.status_code == 400
+    assert res.status_code == 502  # Empty instruction now regenerates; this fake still returns an empty result.
 
 
 # --------------------------------------------------------------- 이슈 #5 — file_data 폴백
