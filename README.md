@@ -1,7 +1,7 @@
 # 칼럼니스트 데스크 · Constitutional Curator
 
 **2026 LangChain Personal Agent Hackathon** 제출작 · **팀명** Daegu-Agent-Crew · **저장소** `Daegu-Agent-Crew/columnist-curator-agent`
-제출 고정 태그 `submission-2026-12-20` · MIT License · 2026-12-20
+제출 고정 태그 `submission-2026-12-20` · 커밋 `9008a4d` · MIT License · 2026-12-20
 
 > 긴 자료를 끝까지 읽고, 내 기준으로 고르게 하고, 문장은 내가 쓴다.
 

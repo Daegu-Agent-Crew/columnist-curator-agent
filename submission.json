@@ -20,6 +20,8 @@
   },
   "repository": "https://github.com/Daegu-Agent-Crew/columnist-curator-agent",
   "frozen_tag": "submission-2026-12-20",
+  "frozen_commit": "9008a4d7804a00ffcfd9636a0310fc3fb040aa0e",
+  "frozen_commit_short": "9008a4d",
   "documents": [
     {
       "label": "제출 설명서 (A4 8쪽, PDF)",

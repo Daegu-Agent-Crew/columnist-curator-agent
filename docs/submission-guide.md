@@ -1,7 +1,7 @@
 # 칼럼니스트 데스크 — 제출 설명서 (8쪽)
 
 > **2026 LangChain Personal Agent Hackathon** 제출작 · **팀명** Daegu-Agent-Crew · A4 8쪽
-> 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · 제출 고정 태그 `submission-2026-12-20` · MIT License · 2026-12-20
+> 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · 제출 고정 태그 `submission-2026-12-20` · 커밋 `9008a4d` · MIT License · 2026-12-20
 > 같은 내용의 PDF: [`docs/submission-guide.pdf`](submission-guide.pdf)
 >
 > 이 문서의 수치·판정·화면은 2026-12-20 `main`에서 실제로 실행해 얻었다. `pytest -q`로 **333 passed**(테스트 파일 27개), `python -m src.materials_replay --output runs/materials-demo`로 **전체 자료 시나리오 7개**, `python -m src.cli replay --scenario all --offline`으로 **판정 7건**을 다시 확인했다. 새 미니앱 경로 라이브 3건은 실제 Gemini `gemini-3.1-flash-lite`로 실행해 `runs/materials-live/materials-live-20261220.json`에 남겼다. 화면은 시연용 시드와 합성 인터뷰, 결정론 대체 모델로 캡처했다 — 라이브 AI 판단 품질의 증거가 아니다.
@@ -52,7 +52,7 @@ python mini_app/app.py        # http://127.0.0.1:5055/  (설정에서 Gemini 키
 
 > “읽고 제안하는 건 기계가, **고르고 발행하는 건 사람이 한다.**”
 
-팀 **Daegu-Agent-Crew** · 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · 제출 고정 태그 `submission-2026-12-20`. 수치와 화면은 2026-12-20 `main`에서 실제로 실행해 얻었습니다. 라이브 3건은 `runs/materials-live/materials-live-20261220.json`(실제 Gemini `gemini-3.1-flash-lite`), 화면은 시연용 시드와 합성 인터뷰, 결정론 대체 모델로 캡처했습니다. 모든 쪽의 증거 위치는 저장소 파일과 이 설명서 쪽수입니다.
+팀 **Daegu-Agent-Crew** · 저장소 `Daegu-Agent-Crew/columnist-curator-agent` · 제출 고정 태그 `submission-2026-12-20` · 커밋 `9008a4d`. 수치와 화면은 2026-12-20 `main`에서 실제로 실행해 얻었습니다. 라이브 3건은 `runs/materials-live/materials-live-20261220.json`(실제 Gemini `gemini-3.1-flash-lite`), 화면은 시연용 시드와 합성 인터뷰, 결정론 대체 모델로 캡처했습니다. 모든 쪽의 증거 위치는 저장소 파일과 이 설명서 쪽수입니다.
 
 ---
 
@@ -214,8 +214,8 @@ python mini_app/app.py                                       # http://127.0.0.1:
 - [ ] `python -m src.materials_replay --output runs/materials-demo` → 시나리오 7개
 - [ ] `python -m src.cli replay --scenario all --offline` → 판정 7건 (기존 CLI)
 - [ ] `python mini_app/app.py` → http://127.0.0.1:5055/ 현황·글감·초안·발행·설정
-- [ ] 고정 태그 `submission-2026-12-20` · `submission.json`의 제출 요건·심사 근거 확인
+- [ ] 고정 태그 `submission-2026-12-20` (커밋 `9008a4d`) · `submission.json`의 제출 요건·심사 근거 확인
 
 ---
 
-`github.com/Daegu-Agent-Crew/columnist-curator-agent` · 팀 Daegu-Agent-Crew · `submission-2026-12-20` · MIT License · 2026-12-20 · 화면: 시연용 시드 + 합성 인터뷰 + 결정론 대체 모델로 캡처
+`github.com/Daegu-Agent-Crew/columnist-curator-agent` · 팀 Daegu-Agent-Crew · `submission-2026-12-20` · 커밋 `9008a4d` · MIT License · 2026-12-20 · 화면: 시연용 시드 + 합성 인터뷰 + 결정론 대체 모델로 캡처
