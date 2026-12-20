@@ -1,6 +1,107 @@
 # 칼럼니스트 데스크 · Constitutional Curator
 
-웹 기사·YouTube 자막·메모를 모아 **자료 이해 → 글쓰기 방향 선택 → 초안 작성·수정 → GitHub Pages 발행**까지 이어 주는 개인 편집 도구입니다. 수집한 원문, AI의 해석, 사용자가 보탠 자료를 구분해 보관합니다.
+**2026 LangChain Personal Agent Hackathon** 제출작 · **팀명** Daegu-Agent-Crew · **저장소** `Daegu-Agent-Crew/columnist-curator-agent`
+제출 고정 태그 `submission-2026-12-20` · MIT License · 2026-12-20
+
+> 긴 자료를 끝까지 읽고, 내 기준으로 고르게 하고, 문장은 내가 쓴다.
+
+## 대상 사용자와 해결 문제
+
+| 항목 | 내용 |
+|---|---|
+| 대상 사용자 | **긴 글을 쓰는 1인 작가·칼럼니스트** — AI·기술 관련 글을 주 1~2회 혼자 쓰고, 기사·영상·보고서를 끝까지 확인해 인용하는 사람 |
+| 해결 문제 | 쓰기 전 준비 노동. 긴 기사·영상·메모를 다 읽고, 이미 쓴 글과 논점이 겹치지 않는지 확인하고, 원문에서 인용할 문장을 다시 찾는 일이 본문 쓰는 시간보다 길어진다 |
+| 사용 전 | 링크를 훑어 앞부분만 읽고 요약에 의존해 인용한다. 이미 쓴 논점과 겹쳐도 쓰기 시작한 뒤에 안다. 반론과 수치를 확인하느라 쓰기 전에 수 시간이 든다 |
+| 사용 후 | 수집한 원문 전체를 6,000자 구간으로 끝까지 읽고, 원문 구절에 연결된 재료와 내 독자층·평가 기준에 맞는 글쓰기 제안을 받는다. 방향을 채택하면 초안 쓰기·다시 쓰기·GitHub Pages 발행까지 한 화면에서 이어진다 |
+| 사람이 정하는 것 | 방향 채택, 보류·거절·되돌리기, 다시 쓰기, 발행. 에이전트는 읽고 제안만 하며 게시·발송·파일 수정을 스스로 하지 않는다 |
+
+## 제출 자료
+
+| 자료 | 위치 |
+|---|---|
+| 제출 설명서 (A4 8쪽) | [`docs/submission-guide.pdf`](docs/submission-guide.pdf) · [`docs/submission-guide.md`](docs/submission-guide.md) · 8쪽 미리보기 `downloads/columnist-curator-submission-guide-8p-preview.png` |
+| 데모 영상 (2분 41초)과 자막 | `downloads/columnist-curator-demo.mp4` · `downloads/columnist-curator-demo.srt` |
+| 제출 패키지 (ZIP) | `downloads/columnist-curator-agent-submission-20261220.zip` |
+| 제출 매니페스트 | [`submission.json`](submission.json) |
+| 라이브 실행 기록 — 새 미니앱 경로, 실제 Gemini 3건 | [`runs/materials-live/materials-live-20261220.json`](runs/materials-live/materials-live-20261220.json) |
+| 오프라인 재현 기록 — 새 미니앱 경로 7개 시나리오 | [`runs/materials-demo/replay.json`](runs/materials-demo/replay.json) |
+| 기존 CLI 라이브 판정 기록 — 호환용 7건 | [`runs/20261216-live.jsonl`](runs/20261216-live.jsonl) |
+| 예제 데이터 | `src/materials_replay.py` · `mini_app/seed_demo.json` · `data/` |
+| 구조·한계 문서 | [`docs/material-workflow.md`](docs/material-workflow.md) · [`mini_app/README.md`](mini_app/README.md) |
+
+## 1분 재현
+
+```bash
+git clone https://github.com/Daegu-Agent-Crew/columnist-curator-agent.git
+cd columnist-curator-agent
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,miniapp]"
+pytest -q                                                    # 333 passed
+python -m src.materials_replay --output runs/materials-demo  # 새 미니앱 경로 시나리오 7개 (키 없이)
+python -m src.cli replay --scenario all --offline            # 기존 CLI 판정 7건 (호환용, 키 없이)
+python mini_app/app.py                                       # http://127.0.0.1:5055/ → 설정에서 Gemini 키 저장
+```
+
+`pytest`와 `materials_replay`는 API 키도 네트워크도 없이 같은 흐름을 재현합니다. 실제 Gemini로 새 미니앱 경로를 실행한 기록은 `runs/materials-live/materials-live-20261220.json`에 있습니다.
+
+## 예제 데이터 목록
+
+| 예제 데이터 | 내용 |
+|---|---|
+| `src/materials_replay.py` | 새 미니앱 경로 7개 시나리오를 격리한 SQLite에서 실행 — 전체 읽기/추천 · 같은 자료 재입력(모델 호출 0) · 독자층 변경 · 기준 미충족 보류 · 사용자 보류 · 보류 되돌리기 · 원문 정정→승인 무효. 합성 인터뷰 원문과 결정론 대체 모델 |
+| `mini_app/seed_demo.json` | 새 클론의 첫 화면이 비지 않도록 넣는 시드 — 채택 2 · 초안 2 · 원문 바뀜(무효) 1 · 미판정 1 · 건너뜀 2 |
+| `data/events_sample.jsonl` · `data/events_reject_followup.jsonl` · `data/published_ledger.jsonl` | 기존 CLI 5대 시나리오 입력과 기발행 원장 |
+| `data/events_collected.jsonl` | 설정한 출처(GeekNews)에서 매일 07:00 KST에 수집된 글감 |
+| `runs/materials-demo/replay.json` | 7개 시나리오 실행 기록(오프라인·결정론 모델). 라이브 AI 판단 품질의 증거로 쓰지 않음 |
+| `runs/materials-live/materials-live-20261220.json` | 실제 Gemini `gemini-3.1-flash-lite`로 새 미니앱 경로를 실행한 3건 — 입력·도구 호출·판단·이력·소요 시간 포함, 키 없음 |
+| `runs/20261216-live.jsonl` | 실제 Gemini로 기존 CLI 경로를 실행한 판정 7건(호환용) |
+
+## 핵심 실행 기록 요약
+
+### 새 미니앱 경로 라이브 — 2026-12-20, 실제 Gemini `gemini-3.1-flash-lite`
+
+| # | 입력 | 도구 호출 | 판단 | 사유 | 소요 |
+|---|---|---|---|---|---|
+| 1 | 합성 인터뷰 6,152자. 요청 “모르는 이름을 AI에게 묻는 방법 중심으로” | `read_editorial_context` → `read_source_chunks` (2/2구간) | `ADOPT` · 제안 2 | 제작자의 경험을 통해 AI 활용의 실질적인 방법론을 제시하고 있어 독자에게 유익함 | 모델 4.9초 (요청→완료 7.1초) |
+| 2 | 합성 에세이 1,003자. 편집 메모 “구체적 수치와 실명 사례가 없으면 보류” | `read_editorial_context` → `read_source_chunks` (1/1구간) | `SILENT_CONSTITUTION` (hold) | 편집 메모에 명시된 ‘구체적 수치와 실명 사례’가 부족하여 보류 | 모델 3.92초 (요청→완료 4.02초) |
+| 3 | 1과 같은 원문 재입력 | 없음 · 모델 호출 0 | `SILENT_DUPLICATE` · 기존 `EV-3001`을 엶 | 이미 수집한 같은 원문입니다. 기존 자료를 열었습니다. | 0.04초 |
+
+1번은 각도 1을 채택(`approve`)해 이력(`history`)까지 남겼습니다. 1·2번은 인용/수치 확인이 필요한 재료가 1건씩 있었고(`source_review_count: 1`), 인용 위치와 수치가 확인된 재료는 `quote_found`로 남았습니다.
+
+### 오프라인 재현 — 키 없이, 결정론 대체 모델
+
+| 실행 | 결과 | 기록 |
+|---|---|---|
+| `pytest -q` | **333 passed** (테스트 파일 27개) | — |
+| `python -m src.materials_replay --output runs/materials-demo` | 시나리오 7개 — 전체 읽기/추천, 같은 자료 재입력(모델 호출 0), 독자층 변경, 기준 미충족 보류, 사용자 보류, 보류 되돌리기, 원문 정정→승인 무효 | `runs/materials-demo/replay.json` |
+| `python -m src.cli replay --scenario all --offline` | 판정 7건 — 채택 3 · 침묵 3 · 무효 1 (기존 CLI 호환용) | `runs/*-replay.jsonl` |
+
+## 심사 기준 5항목 대응표
+
+| 배점 | 구현 | 증거 |
+|---|---|---|
+| **실제 유용성** 30 | 긴 자료를 구간별로 끝까지 읽어 자료 요약·원문 재료·글쓰기 제안을 만들고, 채택 → 초안 → 다시 쓰기 → 발행까지 한 화면에서 이어진다 | `mini_app/index.html` · `src/agent/materials.py` · 설명서 p3–4 |
+| **판단 정확성** 25 | 인용 위치·수치를 원문과 코드로 대조하고, AI 제안을 원문·사실과 분리한다. 같은 원문 재입력은 모델 호출 0, 사용자 보류·제외는 유지한다 | `src/agent/materials.py` · `tests/test_material_reader.py` · 설명서 p4 |
+| **작업 완수·재현성** 20 | Deep Agents가 `read_editorial_context` → `read_source_chunks`로 기준과 전 구간을 읽고 완독 여부를 검사한다. 키 없이 오프라인 7+7개, 333 passed, 라이브 3건 | `runs/materials-live/` · `runs/materials-demo/replay.json` · 설명서 p6–7 |
+| **개인화** 15 | 독자층·톤·평가 기준표 고르기/쓰기 두 트랙·유머·펀치라인·추가 지침이 읽기 도구와 초안에 들어간다. 독자 한 줄·편집 메모 한 줄을 바꾸면 제안이 달라진다 | `mini_app/README.md` · `runs/materials-live/` 2번 · 설명서 p5 |
+| **통제·추적** 10 | 승인·보류·되돌리기·앞으로 빼기, 원문 정정 시 승인 무효, 분석 중 상태 변경 보호·취소, 실행 기록 JSON 내려받기. 분석 그래프의 권한은 읽기 도구 2개뿐 | `mini_app/material_routes.py` · `docs/material-workflow.md` · 설명서 p6 |
+
+## 기존 자산 vs 대회 기간 신규 구현 범위
+
+| 구분 | 내용 |
+|---|---|
+| 기존 자산 (대회 기간 이전·사용자 제공) | 사용자 제공 작성 품질 평가 기준표 `Writing Quality Evaluation Harness 2.0.0-calibrated`(89점 통과·장르 4종·대분류 4축·소항목 10·재미 4종) · 수집기(웹·GitHub·Threads·YouTube·GeekNews) · SQLite 상태 · 승인/거절/undo · CLI 초안 작성·수정(`revise`) · Flask 미니앱 초기 뼈대 · `persona.yaml`과 프리셋 3종 |
+| 대회 기간(2026-12-16 ~ 20) 신규 구현 | `src/agent/materials.py`의 Deep Agents 전체 자료 분석(6,000자 구간 완독 검증, 인용 위치·수치 대조, 활성 기준 대조, 읽기 전용 미들웨어) · 비동기 작업·취소·충돌 보호 · 자료/AI 제안 분리 · 분석 기록·JSON 내보내기 · 자료 보강 대화 · 스타일 검토와 보완 · 출처·짧은 인용 토글 · 발행 상태와 발행 탭 검색 · 인라인 입력·자동 수집(GeekNews)·GitHub Pages 발행 · 평가 기준표 고르기/쓰기 두 트랙 · `src/materials_replay.py` · 테스트 333개 · 라이브 실행 기록 3건 · 제출 설명서 8쪽·데모 영상·`submission.json` |
+
+## 알려진 한계
+
+- “전체”는 **수집된 텍스트 전체**(한 자료 120,000자까지)를 뜻한다. 원본 페이지·영상의 모든 내용을 수집한다고 보장하지 않는다.
+- 원문 인용 위치와 숫자 일치 대조는 **외부 사실 검증이 아니다**. 스타일 검토는 AI의 정성적 판단이다.
+- 자료 보강 대화에는 자율 웹 검색이 없다. AI 제안은 자동으로 사실·출처가 되지 않는다.
+- 실행 중 작업은 서버 재시작 후 이어받지 못한다(완료 결과·기록은 SQLite에 남음).
+- 발행 성공은 GitHub 쓰기·git push 기준이며 Pages 배포 완료 시점은 별도다.
+- 라이브 분석 3건은 합성 인터뷰·합성 에세이로 실행한 기록이며 실제 기사에 대한 정확도 측정이 아니다. `materials_replay`의 7개 시나리오는 결정론 대체 모델로 돌린 오프라인 재현이다.
+- 기존 CLI(`src.cli`)와 이전 `/api/analyze`는 호환성을 위해 남아 있다. 앞 3,500자 선별과 고정 칼럼 규칙을 쓰는 **이전 경로**이며 새 브라우저 분석 경로와 결과가 다르다.
 
 ## 주요 기능
 
@@ -77,6 +178,7 @@ python -m src.materials_replay --output runs/materials-demo
 
 테스트는 격리된 데이터베이스와 대체 모델·네트워크 응답을 사용합니다. `materials_replay`는 합성 자료로 7개 시나리오를 재현하며, 실제 LLM의 판단 품질을 입증하는 기록은 아닙니다.
 
+- [라이브 실행 기록 — 새 미니앱 경로, 실제 Gemini 3건](runs/materials-live/materials-live-20261220.json)
 - [미니앱 실행·설정·화면 사용법](mini_app/README.md)
 - [분석 구조·자료 보강·초안 이력·검증 범위](docs/material-workflow.md)
 - [이번 업데이트의 변경 사항](docs/miniapp-release-2026-12-19.md)
@@ -86,24 +188,26 @@ python -m src.materials_replay --output runs/materials-demo
 기존 CLI와 브라우저의 새 분석 경로는 다릅니다. 아래 기록과 이전 제출 PDF의 고정 방향·사전 차단 규칙을 현재 미니앱의 동작으로 해석하지 마세요.
 
 <details>
-<summary>기존 CLI와 이전 구현 기록 펼치기</summary>
+<summary>호환용 기존 CLI와 이전 구현 기록 펼치기</summary>
 
-## 기존 CLI와 이전 구현 기록
+## 호환용 기존 CLI와 이전 구현 기록
+
+> 아래는 호환용으로 남긴 **기존 CLI 경로(`python -m src.cli ...`)의 기록**입니다. 현재 미니앱의 새 분석 경로(`/api/materials/analyze`)는 원문 전체를 구간별로 읽고, 초안 쓰기·다시 쓰기·GitHub Pages 발행까지 수행합니다. 두 경로의 결과를 섞어 해석하지 마세요.
 
 글감을 골라 주는 전속 칼럼니스트 비서 — Deep Agents로 만든 1인 편집 도구.
 
 매일 쏟아지는 AI 뉴스·유튜브 선문답·메모 가운데 **작가가 정한 기준과 이미 쓴 글 목록**에 맞는 글감만 골라
 `[원문에서 확인한 근거 + 글의 방향 3개 + 반론 + 질문 3개]`로 챙겨 두고,
-기준에 못 미치는 글·이미 쓴 이야기·앞으로 빼기로 한 방향은 **조용히 건너뛴다(SILENT)**. 글은 대신 써 주지 않는다.
+기준에 못 미치는 글·이미 쓴 이야기·앞으로 빼기로 한 방향은 **조용히 건너뛴다(SILENT)**.
 
-자동 테스트 192개 통과 · 실제 Gemini로 7건 확인 · 키 없이 예시 5종 다시 실행.
-화면(미니앱 `전속 칼럼니스트 데스크`)의 용어는 같은 뜻의 쉬운말로 맞춰 두었다 —
+자동 테스트 **333개 통과**(2026-12-20, 테스트 파일 27개) · 실제 Gemini 라이브 판정 7건(2026-12-16, 기존 CLI 경로) · 키 없이 예시 5종 다시 실행.
+미니앱 `전속 칼럼니스트 데스크`의 용어는 같은 뜻의 쉬운말로 맞춰 두었다 —
 `원문 대조`, `반론 반영`, `평가 기준표`, `이미 쓴 글 목록`.
 
 ## 무엇이 다른가
 
 1. **"무엇을 고를까"보다 "무엇을 버릴까"** — 실명·시기·수치가 없는 뜬구름 글과 이미 쓴 이야기는 코드 관문과 에이전트 판단에서 걸러 내보내지 않는다. 건너뛴 이유도 한 줄로 남는다.
-2. **글은 쓰지 않고 재료만** — 글의 방향 3개(+`4) 내 한 줄 직접 입력`), 원문과 대조한 반론 하나와 반영 정도, 작가가 직접 쓸 수 있게 던지는 질문 3개.
+2. **기존 CLI는 재료만, 초안은 미니앱에서** — 기존 CLI는 글의 방향 3개(+`4) 내 한 줄 직접 입력`), 원문과 대조한 반론 하나와 반영 정도, 질문 3개를 재료 팩으로 남긴다. 새 미니앱 경로는 방향을 채택하면 **초안 쓰기 → 다시 쓰기 → 발행**까지 이어진다.
 3. **가짜 더미가 아닌 실제 자산** — 이미 쓴 칼럼 목록(`말이 아니라 구조로 통제해야 하는 이유` 등), 실제 연구·보도(METR RCT, Anthropic 12% 실험 등)를 재현용 이벤트로 고정.
 4. **거절 학습 + 선호 1줄 변경** — 거절은 기본 단건 격리, 같은 방향 2회 또는 `--permanent`면 전역 규칙으로 승격. `undo`로 오입력을 되돌리면 학습 표본에서도 빠진다. `persona.yaml` 한 줄만 바꿔도 같은 입력의 판정·방향·질문이 달라진다.
 
@@ -341,7 +445,7 @@ state/  history.jsonl(결정 기록) + 파생 상태  (git 제외)
 runs/   실행 기록 JSONL (제출 시 채움)
 ```
 
-## 심사 항목 대응
+## 심사 항목 대응 (기존 CLI 경로 기준)
 
 | 항목 | 대응 |
 |---|---|
@@ -368,7 +472,7 @@ runs/   실행 기록 JSONL (제출 시 채움)
 
 ```bash
 pip install -e ".[dev,miniapp]"   # 미니앱 테스트에 flask·requests 가 필요하다
-pytest -q                          # 192개, API 키 없이 돈다
+pytest -q                          # 333개, API 키 없이 돈다
 ```
 
 - **기본 CI**(`.github/workflows/ci.yml`): push·PR 마다 키 없이 `pytest -q` 와 오프라인 S1~S5 재현만 돈다.
