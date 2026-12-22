@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.WebResourceError
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -35,6 +38,17 @@ class MainActivity : Activity() {
             setGeolocationEnabled(false)
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                Log.i("CCAWebView", "page finished: " + url.substringBefore('?'))
+                view.evaluateJavascript("document.body ? document.body.innerText.length : -1") { length ->
+                    Log.i("CCAWebView", "body text length: $length")
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                Log.e("CCAWebView", "load error: ${request.url.path} code=${error.errorCode} description=${error.description}")
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.toString().startsWith(APP_ORIGIN)) return false
@@ -44,7 +58,12 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        webView.webChromeClient = WebChromeClient() // confirm()/prompt() 기본 대화상자
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                Log.i("CCAWebView", "console ${message.messageLevel()} ${message.sourceId().substringAfterLast('/')} :${message.lineNumber()} ${message.message()}")
+                return true
+            }
+        } // confirm()/prompt() 기본 대화상자
         webView.addJavascriptInterface(JsBridge(webView, services.router, executor), "CCANative")
         setContentView(webView)
         if (savedInstanceState == null) webView.loadUrl(APP_ORIGIN + "index.html") else webView.restoreState(savedInstanceState)
