@@ -12,6 +12,8 @@ for attempt in $(seq 1 30); do
   fi
   adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
   if adb shell cat /sdcard/window.xml 2>/dev/null | grep -q '글감 추가'; then
+    # 접근성 트리에 텍스트가 나타난 직후에는 WebView 합성이 아직 흰 화면일 수 있다.
+    sleep 3
     adb shell screencap -p /sdcard/columnist-smoke.png
     adb pull /sdcard/columnist-smoke.png android/emulator-screenshot.png >/dev/null
     echo 'WebView rendered the dynamic add-material action.'

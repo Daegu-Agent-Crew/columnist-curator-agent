@@ -10,6 +10,7 @@
   const $ = (id) => document.getElementById(id);
   let state = desk.initialState();
   let data = { materials: [], drafts: [], pubs: [] };
+  let displaySaving = false; // 출처·인용 토글 저장 중에는 복사·발행·다른 토글을 막는다(원본 S.displaySaving).
 
   // ------------------------------------------------------------------ 공통
   let toastTimer = null;
@@ -52,9 +53,11 @@
     toast(ok ? "복사했습니다" : "복사하지 못했습니다. 길게 눌러 직접 복사해 주세요", !ok);
   }
 
-  async function draftStates(drafts) {
+  async function draftStates(drafts, materials) {
     const s = await wf.settings();
-    return drafts.map((d) => {
+    return drafts.map((raw) => {
+      // 발행 지문은 화면·복사·발행과 같은 본문(출처·짧은 인용 포함)으로 계산한다.
+      const d = core.decorateDraft(raw, raw.references ? null : materials.find((m) => m.id === raw.material_id));
       const fp = core.publicationFingerprint(d, s);
       const pub = d.publication;
       return { draft: d, draft_id: d.draft_id, published: !!(pub && pub.fingerprint === fp), changed: !!(pub && pub.fingerprint !== fp) };
@@ -63,7 +66,7 @@
 
   async function load() {
     const [materials, drafts, pubs] = await Promise.all([call("materials.list"), call("drafts.list"), call("publications.list", { query: "", limit: 1000 })]);
-    data = { materials, drafts: await draftStates(drafts), pubs };
+    data = { materials, drafts: await draftStates(drafts, materials), pubs };
   }
 
   function closeMenus() {
@@ -224,6 +227,8 @@
       `</div>` +
       `<div class="draft-text">${esc(d.content)}</div>` +
       (problems.length ? `<ul class="problems">${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "") +
+      `<div class="draft-attachment draft-text" aria-live="polite">${esc(d.attachment_text || "")}</div>` +
+      desk.draftReferencesHtml(d) +
       `<div class="reviseform" role="group" aria-label="초안 다시 쓰기"><input id="instruction" type="text" autocomplete="off" maxlength="400" aria-label="수정 요청 (선택)" placeholder="수정 요청 (선택) · 예: 도입을 짧게">` +
       `<button class="btn primary" type="button" data-action="revise">다시 쓰기</button></div>` +
       `<p class="meta">원문 전체와 저장된 최신 작성 설정을 사용합니다. 요청을 비우면 새로 씁니다.</p>` +
@@ -406,10 +411,12 @@
       await render();
     },
     copy: async () => {
-      const d = await call("drafts.get", { id: state.openDraft });
-      copyText(d.content);
+      if (displaySaving) return toast("출처·인용 설정을 저장하는 중입니다");
+      const d = await wf.decoratedDraft(state.openDraft);
+      copyText(d.composed_content || d.content);
     },
     publish: async () => {
+      if (displaySaving) return toast("출처·인용 설정을 저장하는 중입니다");
       if (!$("confirm-publish").checked) return toast("외부 발행 확인란을 먼저 체크해 주세요", true);
       toast("GitHub 에 올리는 중…");
       const res = await wf.publish(state.openDraft, { pat: value("pat"), remember: $("remember").checked });
@@ -505,6 +512,24 @@
   document.addEventListener("change", (ev) => {
     if (ev.target.name === "angle") {
       document.querySelectorAll(".angle").forEach((l) => l.classList.toggle("on", !!l.querySelector('input[name="angle"]:checked')));
+    } else if (ev.target.dataset && ev.target.dataset.draftDisplay) {
+      const input = ev.target;
+      const saved = !input.checked;
+      if (displaySaving) {
+        input.checked = saved;
+        return;
+      }
+      displaySaving = true;
+      wf.setDisplay(input.dataset.draftDisplay, input.dataset.field, input.checked)
+        .then(() => {
+          displaySaving = false;
+          return render();
+        })
+        .catch((e) => {
+          displaySaving = false;
+          input.checked = saved;
+          toast((e && e.message) || "표시 설정을 저장하지 못했습니다", true);
+        });
     } else if (ev.target.id === "confirm-publish") {
       const btn = document.querySelector('[data-action="publish"]');
       if (btn) btn.disabled = !ev.target.checked;

@@ -42,6 +42,12 @@
       return d;
     }
 
+    /** 화면·복사·발행이 같은 본문을 쓰도록 출처·짧은 인용을 붙인 초안. */
+    async function decoratedDraft(id) {
+      const d = await getDraft(id);
+      return core.decorateDraft(d, d.references ? null : await call("materials.get", { id: d.material_id }));
+    }
+
     async function addMaterial(input) {
       const url = String(input.url || "").trim();
       const text = String(input.text || "").trim();
@@ -135,6 +141,7 @@
         angleLabel: angle ? angle.title : note ? "내 방향" : "",
         content,
         note,
+        references: core.draftReferences(m),
       });
       await call("materials.save", {
         material: Object.assign({}, m, {
@@ -152,14 +159,30 @@
       const res = await call("gemini.generate", { prompt: core.buildRevisionPrompt(d.content, instruction, s), json: false, maxTokens: 4096 });
       const content = core.cleanDraft(res.text);
       if (!content) throw new Error("모델이 빈 본문을 돌려줬습니다. 다시 시도해 주세요");
-      return call("drafts.addRevision", { draftId, kind: "revise", content, note: String(instruction || "").trim() || "현재 설정으로 다시 쓰기" });
+      // 새 버전은 지금 원문의 발췌로, 참조가 없던 이전 버전은 같은 발췌로 고정한다(mini_app api_draft_revise).
+      const references = core.draftReferences(await call("materials.get", { id: d.material_id }));
+      return call("drafts.addRevision", { draftId, kind: "revise", content, note: String(instruction || "").trim() || "현재 설정으로 다시 쓰기", references, freezeLatest: true });
     }
 
     async function restore(draftId, revId) {
       const d = await getDraft(draftId);
       const rev = (d.revisions || []).find((r) => r.rev_id === revId);
       if (!rev) throw new Error("복원할 버전을 찾지 못했습니다");
-      return call("drafts.addRevision", { draftId, kind: "restore", content: rev.content, note: `${revId} 복원` });
+      // 참조를 남기기 전 버전은 더 새 원문의 발췌를 빌려 오지 않는다.
+      const references = rev.references || { title: "", url: "", quotes: [] };
+      return call("drafts.addRevision", { draftId, kind: "restore", content: rev.content, note: `${revId} 복원`, references });
+    }
+
+    async function setDisplay(draftId, field, on) {
+      if (field !== "source" && field !== "quotes") throw new Error("출처·인용 표시 여부를 선택해 주세요.");
+      const d = await getDraft(draftId);
+      const display = Object.assign({ source: false, quotes: false }, d.display || {});
+      display[field] = !!on;
+      const args = { draftId, source: !!display.source, quotes: !!display.quotes };
+      // 처음 쓸 때 이전 초안의 참조를 고정해, 이후 원문이 바뀌어도 붙임 글이 흔들리지 않게 한다.
+      if (!d.references) args.legacyReferences = core.draftReferences(await call("materials.get", { id: d.material_id }));
+      const saved = await call("drafts.setDisplay", args);
+      return core.decorateDraft(saved, saved.references ? null : await call("materials.get", { id: saved.material_id }));
     }
 
     async function publicationState(draft) {
@@ -172,8 +195,8 @@
     async function publish(draftId, opts) {
       const s = await settings();
       const repo = core.normalizeRepo(s.repo);
-      const d = await getDraft(draftId);
-      const payload = core.buildPublishPayload(d, d.content, s, today());
+      const d = await decoratedDraft(draftId);
+      const payload = core.buildPublishPayload(d, d.composed_content, s, today());
       const pat = String((opts && opts.pat) || "").trim();
       const indexText = await call("github.index", { repo, branch: s.branch, pat });
       let remote = [];
@@ -202,7 +225,7 @@
       return call("settings.save", { settings: merged });
     }
 
-    return { settings, saveSettings, addMaterial, analyze, decide, createDraft, revise, restore, publicationState, publish };
+    return { settings, saveSettings, addMaterial, analyze, decide, createDraft, revise, restore, setDisplay, decoratedDraft, publicationState, publish };
   }
 
   return { createWorkflow };

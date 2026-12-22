@@ -34,9 +34,12 @@ class AppServices(context: Context) {
         "drafts.list" handles { JSONArray(store.listDrafts()) },
         "drafts.get" handles { a -> store.getDraft(a.getString("id")) },
         "drafts.create" handles { a ->
-            store.createDraft(a.getString("materialId"), a.optString("title"), a.optString("angleLabel"), a.getString("content"), a.optString("note"))
+            store.createDraft(a.getString("materialId"), a.optString("title"), a.optString("angleLabel"), a.getString("content"), a.optString("note"), a.optJSONObject("references"))
         },
-        "drafts.addRevision" handles { a -> store.addRevision(a.getString("draftId"), a.getString("kind"), a.getString("content"), a.optString("note")) },
+        "drafts.addRevision" handles { a ->
+            store.addRevision(a.getString("draftId"), a.getString("kind"), a.getString("content"), a.optString("note"), a.optJSONObject("references"), a.optBoolean("freezeLatest"))
+        },
+        "drafts.setDisplay" handles { a -> store.setDraftDisplay(a.getString("draftId"), a, a.optJSONObject("legacyReferences")) },
 
         "publications.list" handles { a -> JSONArray(store.listPublications(a.optString("query"), a.optInt("limit", 20))) },
 

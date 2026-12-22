@@ -24,20 +24,32 @@ function fakeNative(overrides = {}) {
       else db.materials.push(doc);
       return doc;
     },
-    "drafts.create": ({ materialId, title, angleLabel, content, note }) => {
-      const d = { draft_id: "D-" + ++seq, material_id: materialId, title, angle_label: angleLabel, note, revisions: [] };
-      d.revisions.push({ rev_id: "R-" + ++seq, kind: "draft", content, note });
+    // SqliteStore 와 같이 버전별 참조(references)와 초안별 표시(display)를 따로 둔다.
+    "drafts.create": ({ materialId, title, angleLabel, content, note, references }) => {
+      const d = { draft_id: "D-" + ++seq, material_id: materialId, title, angle_label: angleLabel, note, revisions: [], display: { source: false, quotes: false } };
+      d.revisions.push({ rev_id: "R-" + ++seq, kind: "draft", content, note, references: references || null });
       d.content = content;
       d.revision_id = d.revisions[0].rev_id;
+      d.references = references || null;
       db.drafts.push(d);
       return d;
     },
     "drafts.get": ({ id }) => db.drafts.find((x) => x.draft_id === id) || null,
-    "drafts.addRevision": ({ draftId, kind, content, note }) => {
+    "drafts.addRevision": ({ draftId, kind, content, note, references, freezeLatest }) => {
       const d = db.drafts.find((x) => x.draft_id === draftId);
-      d.revisions.push({ rev_id: "R-" + ++seq, kind, content, note });
+      const latest = d.revisions[d.revisions.length - 1];
+      if (freezeLatest && !latest.references) latest.references = references;
+      d.revisions.push({ rev_id: "R-" + ++seq, kind, content, note, references: references || null });
       d.content = content;
       d.revision_id = d.revisions[d.revisions.length - 1].rev_id;
+      d.references = references || null;
+      return d;
+    },
+    "drafts.setDisplay": ({ draftId, source, quotes, legacyReferences }) => {
+      const d = db.drafts.find((x) => x.draft_id === draftId);
+      d.display = { source, quotes };
+      const latest = d.revisions[d.revisions.length - 1];
+      if (!latest.references && legacyReferences) latest.references = d.references = legacyReferences;
       return d;
     },
     "publications.list": () => db.publications,
@@ -235,4 +247,87 @@ test("settings merge stored values over preset defaults", async () => {
   assert.equal(s.tone, "짧고 건조하게");
   assert.equal(s.requireEvidence, false);
   assert.equal(s.audience, core.defaultSettings().audience);
+});
+
+// ---------------------------------------------------------------- 출처·짧은 인용
+async function draftedWorkflow(extra) {
+  const native = fakeNative(Object.assign({
+    "gemini.generate": (a) => (a.json ? { text: BRIEF, model: "m" } : { text: a.prompt.includes("[현재 초안]") ? "고친 본문" : "첫 본문", model: "m" }),
+  }, extra || {}));
+  const wf = createWorkflow({ call: native.call, core, today: () => "2026-12-22" });
+  const { material } = await wf.addMaterial({ url: "https://news.example/a" });
+  await wf.analyze(material.id);
+  const draft = await wf.createDraft(material.id, { angleId: 1, note: "" });
+  return { native, wf, material, draft };
+}
+
+test("a new draft stores only source-matching short quotes outside its prose", async () => {
+  const { native, draft } = await draftedWorkflow();
+  const sent = native.calls.find((c) => c.method === "drafts.create").args.references;
+  assert.deepEqual(sent, { title: "원문 제목", url: "https://news.example/a", quotes: ["오분류가 절반으로 줄었다"] });
+  assert.equal(draft.content, "첫 본문");
+});
+
+test("revising snapshots fresh references and restore reuses the old version's", async () => {
+  const { native, wf, draft } = await draftedWorkflow();
+  await wf.revise(draft.draft_id, "더 짧게");
+  const rev = native.calls.filter((c) => c.method === "drafts.addRevision").at(-1).args;
+  assert.deepEqual(rev.references.quotes, ["오분류가 절반으로 줄었다"]);
+  assert.equal(rev.freezeLatest, true);
+  await wf.restore(draft.draft_id, draft.revisions[0].rev_id);
+  const res = native.calls.filter((c) => c.method === "drafts.addRevision").at(-1).args;
+  assert.deepEqual(res.references, draft.revisions[0].references);
+  assert.notEqual(res.freezeLatest, true);
+});
+
+test("restoring a version saved before references existed borrows no newer quotes", async () => {
+  const native = fakeNative();
+  const wf = createWorkflow({ call: native.call, core });
+  const draft = await native.call("drafts.create", { materialId: "M-x", title: "t", angleLabel: "", content: "옛 본문", note: "" });
+  await native.call("drafts.addRevision", { draftId: draft.draft_id, kind: "revise", content: "새 본문", note: "", references: { title: "t", url: "https://x.example/", quotes: ["가"] } });
+  await wf.restore(draft.draft_id, draft.revisions[0].rev_id);
+  assert.deepEqual(native.calls.at(-1).args.references, { title: "", url: "", quotes: [] });
+});
+
+test("display toggles persist and change the composed text and fingerprint", async () => {
+  const { native, wf, draft } = await draftedWorkflow();
+  const s = await wf.settings();
+  const before = await wf.decoratedDraft(draft.draft_id);
+  assert.equal(before.composed_content, "첫 본문");
+  const after = await wf.setDisplay(draft.draft_id, "quotes", true);
+  assert.deepEqual(native.db.drafts[0].display, { source: false, quotes: true });
+  assert.equal(after.composed_content, "첫 본문\n\n원문 발췌: “오분류가 절반으로 줄었다”\n— 원문 제목");
+  assert.notEqual(core.publicationFingerprint(after, s), core.publicationFingerprint(before, s));
+});
+
+test("turning on display for a legacy draft freezes the material's current references", async () => {
+  const native = fakeNative();
+  const wf = createWorkflow({ call: native.call, core });
+  const m = await native.call("materials.save", { material: { title: "원문", url: "https://x.example/a", body: "가나다 라마바 사아자" } });
+  const draft = await native.call("drafts.create", { materialId: m.id, title: "t", angleLabel: "", content: "본문", note: "" });
+  await wf.setDisplay(draft.draft_id, "source", true);
+  const args = native.calls.find((c) => c.method === "drafts.setDisplay").args;
+  assert.deepEqual(args.legacyReferences, { title: "원문", url: "https://x.example/a", quotes: [] });
+  assert.equal(args.source, true);
+  assert.equal(args.quotes, false);
+});
+
+test("setDisplay rejects unknown fields", async () => {
+  const { wf, draft } = await draftedWorkflow();
+  await assert.rejects(wf.setDisplay(draft.draft_id, "body", true), /출처·인용/);
+});
+
+test("publishing sends the composed text and its fingerprint", async () => {
+  let sent = null;
+  const { native, wf, draft } = await draftedWorkflow({
+    "github.publish": (args) => {
+      sent = args;
+      return { alreadyPublished: false, url: args.entry.url, commit: "c1", record: args.entry };
+    },
+  });
+  await wf.setDisplay(draft.draft_id, "source", true);
+  await wf.publish(draft.draft_id, { pat: "p" });
+  assert.ok(sent.files[0].text.includes("첫 본문\n\n출처: 원문 제목 — https://news.example/a"));
+  const decorated = core.decorateDraft(native.db.drafts[0], native.db.materials[0]);
+  assert.equal(sent.fingerprint, core.publicationFingerprint(decorated, await wf.settings()));
 });

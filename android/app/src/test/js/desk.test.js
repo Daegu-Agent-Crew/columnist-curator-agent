@@ -169,3 +169,27 @@ test("draftStateLabel 은 원본 초안 상태 문구를 쓴다", () => {
   assert.deepEqual(desk.draftStateLabel({ published: false, changed: true }), { ko: "발행 후 수정", tone: "" });
   assert.deepEqual(desk.draftStateLabel({ published: false, changed: false }), { ko: "작성 중", tone: "" });
 });
+
+// ------------------------------------------------------------------ 초안 출처·짧은 인용 (mini_app draftReferencesHtml)
+test("출처·짧은 인용 토글은 저장된 표시 상태를 체크로 보여 준다", () => {
+  const html = desk.draftReferencesHtml({ draft_id: "D-1", references: { title: "원문", url: "https://x.example/a", quotes: ["가"] }, display: { source: true, quotes: false } });
+  assert.match(html, /초안에 포함 · 화면·복사·발행에 적용/);
+  assert.match(html, /data-draft-display="D-1" data-field="source" checked> 출처/);
+  assert.match(html, /data-draft-display="D-1" data-field="quotes"> 짧은 인용/);
+  assert.match(html, /<summary>별도 보관한 출처·인용<\/summary><p>원문<\/p><p class="draft-refs-url">https:\/\/x.example\/a<\/p><p>“가”<\/p>/);
+  assert.ok(!html.includes("disabled"));
+});
+
+test("원문과 일치하는 인용·출처가 없으면 토글을 끄고 이유를 알린다", () => {
+  const html = desk.draftReferencesHtml({ draft_id: "D-1", references: { title: "", url: "", quotes: [] }, display: {} });
+  assert.match(html, /data-field="source" disabled>/);
+  assert.match(html, /data-field="quotes" disabled>/);
+  assert.match(html, /원문과 일치하는 인용이 없어 인용 토글을 사용할 수 없습니다\./);
+  assert.match(html, /원자료 없음/);
+});
+
+test("출처·인용 표시 영역은 HTML 을 이스케이프한다", () => {
+  const html = desk.draftReferencesHtml({ draft_id: "D\"1", references: { title: "<b>", url: "", quotes: ["<i>"] }, display: {} });
+  assert.ok(!html.includes("<b>") && !html.includes("<i>"));
+  assert.match(html, /data-draft-display="D&quot;1"/);
+});

@@ -143,6 +143,28 @@
     return { ko: row.changed ? "발행 후 수정" : "작성 중", tone: "" };
   }
 
+  /** 원본 draftReferencesHtml — 원문과 일치하는 출처·짧은 인용만 토글할 수 있다. */
+  function draftReferencesHtml(d) {
+    const refs = d.references || {};
+    const display = d.display || {};
+    const quotes = refs.quotes || [];
+    const box = (field, on, off, label) =>
+      `<label><input type="checkbox" autocomplete="off" data-draft-display="${esc(d.draft_id)}" data-field="${field}"${on ? " checked" : ""}${off ? " disabled" : ""}> ${label}</label>`;
+    return (
+      '<div class="draft-refs">' +
+      '<span class="meta">초안에 포함 · 화면·복사·발행에 적용</span>' +
+      '<div class="draft-refs-options">' +
+      box("source", display.source, !refs.url && !(refs.sources || []).length, "출처") +
+      box("quotes", display.quotes, !quotes.length, "짧은 인용") +
+      "</div>" +
+      (!quotes.length ? '<p class="meta">원문과 일치하는 인용이 없어 인용 토글을 사용할 수 없습니다.</p>' : "") +
+      `<details><summary>별도 보관한 출처·인용</summary><p>${esc(refs.title || "원자료 없음")}</p>` +
+      (refs.url ? `<p class="draft-refs-url">${esc(refs.url)}</p>` : "") +
+      quotes.map((q) => `<p>“${esc(q)}”</p>`).join("") +
+      "</details></div>"
+    );
+  }
+
   // ---------------------------------------------------------------- 화면 이동
   function initialState() {
     return { view: "desk", tab: "inbox", filter: "all", draftFilter: "all", inboxPage: 1, draftsPage: 1, pubPage: 1, pubQuery: "", detailId: null, openDraft: null };
@@ -240,6 +262,7 @@
     hostOf,
     rowHtml,
     draftStateLabel,
+    draftReferencesHtml,
     initialState,
     navigate,
     back,

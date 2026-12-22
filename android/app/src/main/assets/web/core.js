@@ -664,6 +664,70 @@
     return JSON.stringify(value === undefined ? null : value);
   }
 
+  // ---------------------------------------------------------------------------
+  // 초안 출처·짧은 인용 — mini_app/app.py draft_references · draft_attachment_text · decorate_draft
+  // 원문 그대로의 발췌만 생성 본문 밖에 따로 보관하고, 화면·복사·발행에는 토글한 것만 붙인다.
+  // ---------------------------------------------------------------------------
+  function isHttpUrl(url) {
+    return /^https?:\/\/[^\s/?#]/i.test(String(url || ""));
+  }
+
+  function draftReferences(m) {
+    m = m || {};
+    const squash = (v) => str(v).replace(/\s+/g, " ").trim();
+    const source = squash(m.source_body || m.body);
+    const candidates = (m.material_brief && m.material_brief.materials) || (m.analysis && m.analysis.facts) || m.facts || [];
+    const quotes = [];
+    for (const row of candidates) {
+      const quote = squash((row && (row.source_quote || row.quote)) || "");
+      if (!quote || !source.includes(quote)) continue;
+      const short = Array.from(quote.split(" ").slice(0, 8).join(" ")).slice(0, 48).join("").trimEnd();
+      if (short && !quotes.includes(short)) quotes.push(short);
+      if (quotes.length === 2) break;
+    }
+    const url = str(m.source_url || m.url);
+    const sources = (m.supplements || [])
+      .filter((r) => r && (r.kind === "source" || r.kind === "excerpt") && isHttpUrl(r.url))
+      .map((r) => ({ title: r.title || "추가 자료", url: r.url }));
+    const refs = { title: Array.from(str(m.source_title || m.title) || "원자료").slice(0, 90).join(""), url: isHttpUrl(url) ? url : "", quotes };
+    if (sources.length) refs.sources = sources;
+    return refs;
+  }
+
+  function draftAttachmentText(refs, display) {
+    refs = refs || {};
+    display = display || {};
+    const lines = [];
+    if (display.source && refs.url) lines.push(`출처: ${refs.title || "원자료"} — ${refs.url}`);
+    if (display.source) {
+      const seen = new Set([refs.url]);
+      for (const row of refs.sources || []) {
+        if (!seen.has(row.url)) {
+          lines.push(`추가 출처: ${row.title} — ${row.url}`);
+          seen.add(row.url);
+        }
+      }
+    }
+    if (display.quotes && (refs.quotes || []).length) {
+      lines.push("원문 발췌: " + refs.quotes.map((q) => `“${q}”`).join(" / "));
+      if (!display.source) lines.push("— " + (refs.title || "원자료"));
+    }
+    return lines.join("\n");
+  }
+
+  /** 저장된 참조가 없는(이전) 초안만 글감에서 다시 뽑는다. 본문은 바꾸지 않고 붙임 글만 덧붙인다. */
+  function decorateDraft(draft, material) {
+    const references = draft.references || draftReferences(material);
+    const display = Object.assign({ source: false, quotes: false }, draft.display || {});
+    const attachment = draftAttachmentText(references, display);
+    return Object.assign({}, draft, {
+      references,
+      display,
+      attachment_text: attachment,
+      composed_content: str(draft.content) + (attachment ? "\n\n" + attachment : ""),
+    });
+  }
+
   function publicationFingerprint(draft, s) {
     return sha256Hex(
       stableJson({
@@ -671,7 +735,7 @@
         revision: str(draft.revision_id),
         title: str(draft.title),
         angle: str(draft.angle_label),
-        content: str(draft.content).trim(),
+        content: str(draft.composed_content || draft.content).trim(),
         repo: str(s.repo),
         branch: str(s.branch),
       }),
@@ -711,6 +775,9 @@
     buildPublishPayload,
     mergeIndex,
     publishFiles,
+    draftReferences,
+    draftAttachmentText,
+    decorateDraft,
     publicationFingerprint,
     normalizeRepo,
   };

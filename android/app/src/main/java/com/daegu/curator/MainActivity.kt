@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.webkit.ConsoleMessage
 import android.webkit.WebResourceError
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -62,12 +61,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.i("CCAWebView", "console ${message.messageLevel()} ${message.sourceId().substringAfterLast('/')} :${message.lineNumber()} ${message.message()}")
-                return true
-            }
-        } // confirm()/prompt() 기본 대화상자
+        webView.webChromeClient = WebChromeClient() // confirm()/prompt() 기본 대화상자
         webView.addJavascriptInterface(JsBridge(webView, services.router, executor), "CCANative")
         setContentView(webView)
         Log.i("CCAWebView", "loading bundled app")

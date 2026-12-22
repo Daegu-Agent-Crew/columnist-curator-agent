@@ -68,6 +68,68 @@ class SqliteStoreTest {
         assertEquals(revisions.getJSONObject(2).getString("rev_id"), restored.getString("revision_id"))
     }
 
+    private fun refs(vararg quotes: String) =
+        JSONObject().put("title", "원문").put("url", "https://news.example/a").put("quotes", org.json.JSONArray(quotes.toList()))
+
+    @Test
+    fun draftDisplayDefaultsOffAndReferencesFollowTheLatestVersion() {
+        val draft = store.createDraft("M-1", "제목", "", "첫 본문", "", refs("가"))
+        assertEquals(false, draft.getJSONObject("display").getBoolean("source"))
+        assertEquals(false, draft.getJSONObject("display").getBoolean("quotes"))
+        assertEquals("가", draft.getJSONObject("references").getJSONArray("quotes").getString(0))
+        val id = draft.getString("draft_id")
+        val revised = store.addRevision(id, "revise", "둘째", "", refs("나"))
+        assertEquals("나", revised.getJSONObject("references").getJSONArray("quotes").getString(0))
+        assertEquals("가", revised.getJSONArray("revisions").getJSONObject(0).getJSONObject("references").getJSONArray("quotes").getString(0))
+    }
+
+    @Test
+    fun draftWithoutSavedReferencesReportsNull() {
+        val draft = store.createDraft("M-1", "제목", "", "본문", "")
+        assertTrue(draft.isNull("references"))
+        assertFalse(draft.getJSONArray("revisions").getJSONObject(0).has("references"))
+    }
+
+    @Test
+    fun revisingFreezesLegacyLatestVersionOnlyWhenAsked() {
+        val id = store.createDraft("M-1", "제목", "", "본문", "").getString("draft_id")
+        store.addRevision(id, "restore", "본문", "", refs("가"))
+        var revs = store.getDraft(id)!!.getJSONArray("revisions")
+        assertFalse(revs.getJSONObject(0).has("references"))
+        val id2 = store.createDraft("M-1", "제목", "", "본문", "").getString("draft_id")
+        store.addRevision(id2, "revise", "둘째", "", refs("나"), freezeLatest = true)
+        revs = store.getDraft(id2)!!.getJSONArray("revisions")
+        assertEquals("나", revs.getJSONObject(0).getJSONObject("references").getJSONArray("quotes").getString(0))
+    }
+
+    @Test
+    fun displayTogglesPersistPerDraft() {
+        val id = store.createDraft("M-1", "제목", "", "본문", "", refs("가")).getString("draft_id")
+        val other = store.createDraft("M-1", "제목", "", "본문", "", refs("가")).getString("draft_id")
+        val saved = store.setDraftDisplay(id, JSONObject().put("source", true).put("quotes", false), null)
+        assertEquals(true, saved.getJSONObject("display").getBoolean("source"))
+        assertEquals(true, store.getDraft(id)!!.getJSONObject("display").getBoolean("source"))
+        assertEquals(false, store.getDraft(other)!!.getJSONObject("display").getBoolean("source"))
+    }
+
+    @Test
+    fun displayRequiresBooleansAndAnExistingDraft() {
+        val id = store.createDraft("M-1", "제목", "", "본문", "").getString("draft_id")
+        val e = assertThrows(UserFacingException::class.java) { store.setDraftDisplay(id, JSONObject().put("source", "yes").put("quotes", false), null) }
+        assertEquals("출처·인용 표시 여부를 선택해 주세요.", e.message)
+        val missing = assertThrows(UserFacingException::class.java) { store.setDraftDisplay("D-missing", JSONObject().put("source", true).put("quotes", true), null) }
+        assertEquals("초안을 찾지 못했습니다.", missing.message)
+    }
+
+    @Test
+    fun displayFreezesLegacyReferencesOnFirstUseButNeverOverwrites() {
+        val legacy = store.createDraft("M-1", "제목", "", "본문", "").getString("draft_id")
+        val frozen = store.setDraftDisplay(legacy, JSONObject().put("source", true).put("quotes", false), refs("가"))
+        assertEquals("가", frozen.getJSONObject("references").getJSONArray("quotes").getString(0))
+        val again = store.setDraftDisplay(legacy, JSONObject().put("source", false).put("quotes", true), refs("다른"))
+        assertEquals("가", again.getJSONObject("references").getJSONArray("quotes").getString(0))
+    }
+
     @Test
     fun addingRevisionToUnknownDraftFails() {
         assertThrows(UserFacingException::class.java) { store.addRevision("D-missing", "revise", "x", "") }

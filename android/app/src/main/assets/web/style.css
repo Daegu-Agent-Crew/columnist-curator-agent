@@ -171,6 +171,11 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .dbody { border: 1px solid var(--hair); border-top: 0; border-radius: 0 0 10px 10px; background: var(--paper2); padding: 22px 14px 14px; margin-top: -10px; }
 .dritem.open .row { border-radius: 10px 10px 0 0; border-bottom-color: transparent; }
 .draft-text { font-family: var(--reading); font-size: 15px; line-height: 1.9; margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.draft-attachment { overflow-wrap: anywhere; }
+.draft-refs { margin-top: 16px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
+.draft-refs-options { display: flex; gap: 20px; margin-top: 8px; flex-wrap: wrap; }
+.draft-refs details { margin-top: 8px; }
+.draft-refs-url { overflow-wrap: anywhere; }
 .drow { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 10px; }
 .drow .push { margin-left: auto; display: flex; gap: 6px; }
 .sect-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); margin: 16px 0 8px; padding-top: 12px; border-top: 1px dotted var(--rule); }

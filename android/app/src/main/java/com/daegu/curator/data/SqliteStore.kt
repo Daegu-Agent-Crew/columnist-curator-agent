@@ -62,7 +62,8 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
         }
 
     // ---------------------------------------------------------------- 초안·버전
-    fun createDraft(materialId: String, title: String, angleLabel: String, content: String, note: String): JSONObject {
+    /** [references]는 원문 그대로의 출처·짧은 인용으로, 생성 본문과 따로 버전별로 보관한다(mini_app draft_context). */
+    fun createDraft(materialId: String, title: String, angleLabel: String, content: String, note: String, references: JSONObject? = null): JSONObject {
         val id = newId("D")
         val now = now()
         writableDatabase.transaction {
@@ -70,18 +71,37 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
                 put("id", id); put("material_id", materialId); put("title", title); put("angle_label", angleLabel)
                 put("note", note); put("created_at", now); put("updated_at", now)
             })
-            insertRevision(this, id, "draft", content, note, now)
+            val revId = insertRevision(this, id, "draft", content, note, now)
+            if (references != null) putReferences(this, revId, references, replace = true)
         }
         return getDraft(id)!!
     }
 
-    /** 기존 버전을 고치지 않고 새 버전을 덧붙인다. 복원도 새 버전(kind=restore)으로 남는다. */
-    fun addRevision(draftId: String, kind: String, content: String, note: String): JSONObject {
+    /**
+     * 기존 버전을 고치지 않고 새 버전을 덧붙인다. 복원도 새 버전(kind=restore)으로 남는다.
+     * [freezeLatest]면 참조가 없던 직전 버전을 같은 참조로 고정한다(다시 쓰기 전 원문 기준 보존).
+     */
+    fun addRevision(draftId: String, kind: String, content: String, note: String, references: JSONObject? = null, freezeLatest: Boolean = false): JSONObject {
         if (getDraft(draftId) == null) throw UserFacingException("초안 $draftId 를 찾지 못했습니다")
         val now = now()
         writableDatabase.transaction {
-            insertRevision(this, draftId, kind, content, note, now)
+            if (freezeLatest && references != null) latestRevisionId(this, draftId)?.let { putReferences(this, it, references, replace = false) }
+            val revId = insertRevision(this, draftId, kind, content, note, now)
+            if (references != null) putReferences(this, revId, references, replace = true)
             update("drafts", ContentValues().apply { put("updated_at", now) }, "id = ?", arrayOf(draftId))
+        }
+        return getDraft(draftId)!!
+    }
+
+    /** 초안별 출처·짧은 인용 표시 토글(mini_app api_draft_display). 이전 초안은 처음 쓸 때 참조를 고정한다. */
+    fun setDraftDisplay(draftId: String, display: JSONObject, legacyReferences: JSONObject?): JSONObject {
+        val source = display.opt("source")
+        val quotes = display.opt("quotes")
+        if (source !is Boolean || quotes !is Boolean) throw UserFacingException("출처·인용 표시 여부를 선택해 주세요.")
+        if (getDraft(draftId) == null) throw UserFacingException("초안을 찾지 못했습니다.")
+        writableDatabase.transaction {
+            kvPut(this, DISPLAY_PREFIX + draftId, JSONObject().put("source", source).put("quotes", quotes).toString(), replace = true)
+            if (legacyReferences != null) latestRevisionId(this, draftId)?.let { putReferences(this, it, legacyReferences, replace = false) }
         }
         return getDraft(draftId)!!
     }
@@ -101,10 +121,13 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
         val revisions = JSONArray()
         readableDatabase.rawQuery("SELECT rev_id, kind, content, note, created_at FROM revisions WHERE draft_id = ? ORDER BY seq", arrayOf(id)).use { r ->
             while (r.moveToNext()) {
-                revisions.put(JSONObject().put("rev_id", r.getString(0)).put("kind", r.getString(1)).put("content", r.getString(2)).put("note", r.getString(3)).put("created_at", r.getString(4)))
+                val rev = JSONObject().put("rev_id", r.getString(0)).put("kind", r.getString(1)).put("content", r.getString(2)).put("note", r.getString(3)).put("created_at", r.getString(4))
+                kvGet(readableDatabase, CONTEXT_PREFIX + r.getString(0))?.let { rev.put("references", JSONObject(it).getJSONObject("references")) }
+                revisions.put(rev)
             }
         }
         val latest = revisions.optJSONObject(revisions.length() - 1)
+        val display = kvGet(readableDatabase, DISPLAY_PREFIX + id)?.let { JSONObject(it) } ?: JSONObject().put("source", false).put("quotes", false)
         return JSONObject()
             .put("draft_id", id).put("material_id", c.getString(1)).put("title", c.getString(2))
             .put("angle_label", c.getString(3)).put("note", c.getString(4))
@@ -112,14 +135,35 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
             .put("content", latest?.optString("content").orEmpty())
             .put("revision_id", latest?.optString("rev_id").orEmpty())
             .put("revisions", revisions)
+            .put("references", latest?.optJSONObject("references") ?: JSONObject.NULL)
+            .put("display", display)
             .put("publication", draftPublication(id) ?: JSONObject.NULL)
     }
 
-    private fun insertRevision(db: SQLiteDatabase, draftId: String, kind: String, content: String, note: String, now: String) {
+    private fun insertRevision(db: SQLiteDatabase, draftId: String, kind: String, content: String, note: String, now: String): String {
+        val revId = newId("R")
         db.insertOrThrow("revisions", null, ContentValues().apply {
-            put("rev_id", newId("R")); put("draft_id", draftId); put("kind", kind)
+            put("rev_id", revId); put("draft_id", draftId); put("kind", kind)
             put("content", content); put("note", note); put("created_at", now)
         })
+        return revId
+    }
+
+    private fun latestRevisionId(db: SQLiteDatabase, draftId: String): String? =
+        db.rawQuery("SELECT rev_id FROM revisions WHERE draft_id = ? ORDER BY seq DESC LIMIT 1", arrayOf(draftId)).use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    /** replace=false 면 이미 고정된 참조를 덮지 않는다. */
+    private fun putReferences(db: SQLiteDatabase, revId: String, references: JSONObject, replace: Boolean) =
+        kvPut(db, CONTEXT_PREFIX + revId, JSONObject().put("references", references).toString(), replace)
+
+    private fun kvGet(db: SQLiteDatabase, key: String): String? =
+        db.rawQuery("SELECT value FROM kv WHERE key = ?", arrayOf(key)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    private fun kvPut(db: SQLiteDatabase, key: String, value: String, replace: Boolean) {
+        db.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },
+            if (replace) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     // ---------------------------------------------------------------- 발행 원장
@@ -187,6 +231,8 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
 
     companion object {
         private val SECRET_KEY_RE = Regex("(?i)(key|token|secret|password|pat$)")
+        private const val CONTEXT_PREFIX = "draft_context:"
+        private const val DISPLAY_PREFIX = "draft_display:"
         private fun now() = OffsetDateTime.now().toString()
         private fun newId(prefix: String) = "$prefix-" + UUID.randomUUID().toString().replace("-", "").take(12)
     }
