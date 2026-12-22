@@ -85,5 +85,5 @@ Gradle 래퍼 바이너리는 커밋하지 않았습니다. 로컬에서 필요�
 
 ## 검증 상태
 
-- 2026-12-22 로컬에서 `node --test app/src/test/js/*.test.js` **55건 통과**. Gradle·에뮬레이터는 이 Termux 환경에 JDK·Android SDK가 없어 실행하지 못했습니다. Kotlin 테스트와 APK 빌드 결과는 `android.yml`에서 확인해야 합니다. 실기기 화면 확인(L3)도 아직입니다.
+- 2026-12-22 로컬에서 `node --test app/src/test/js/*.test.js` **55건 통과**. [Android CI](https://github.com/Daegu-Agent-Crew/columnist-curator-agent/actions/runs/50986149529)에서 Kotlin 단위 테스트·디버그 APK 빌드·아티팩트 업로드가 통과했습니다. 기기 실행은 에뮬레이터 스모크 검증을 추가했으며 결과를 별도로 확인해야 합니다. 실기기 화면 확인도 아직입니다.
 - 실제 Gemini·GitHub 호출은 테스트하지 않습니다(가짜 전송만 사용).
