@@ -15,6 +15,10 @@ for attempt in $(seq 1 30); do
   sleep 2
 done
 
-adb logcat -d -s AndroidRuntime:E chromium:E | tail -100
+adb shell screencap -p /sdcard/columnist-smoke.png || true
+adb pull /sdcard/columnist-smoke.png android/emulator-screenshot.png >/dev/null || true
+adb shell cat /sdcard/window.xml | tail -c 12000 || true
+adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|com.daegu.curator' | head -20 || true
+adb logcat -d | grep -E 'AndroidRuntime|FATAL EXCEPTION|chromium|cr_.*(ERROR|Error)|com.daegu.curator' | tail -100 || true
 echo 'App did not render the dynamic add-material action.' >&2
 exit 1
