@@ -5,6 +5,11 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.daegu.curator/.MainActivity
 
 for attempt in $(seq 1 30); do
+  if [ "$attempt" -eq 11 ]; then
+    echo 'WebView was blank after cold emulator boot; relaunching activity once.'
+    adb shell am force-stop com.daegu.curator
+    adb shell am start -n com.daegu.curator/.MainActivity
+  fi
   adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
   if adb shell cat /sdcard/window.xml 2>/dev/null | grep -q '글감 추가'; then
     adb shell screencap -p /sdcard/columnist-smoke.png

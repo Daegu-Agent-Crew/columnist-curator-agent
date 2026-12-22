@@ -38,6 +38,10 @@ class MainActivity : Activity() {
             setGeolocationEnabled(false)
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                Log.i("CCAWebView", "page started: " + url.substringBefore('?'))
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 Log.i("CCAWebView", "page finished: " + url.substringBefore('?'))
                 view.evaluateJavascript("document.body ? document.body.innerText.length : -1") { length ->
@@ -66,6 +70,7 @@ class MainActivity : Activity() {
         } // confirm()/prompt() 기본 대화상자
         webView.addJavascriptInterface(JsBridge(webView, services.router, executor), "CCANative")
         setContentView(webView)
+        Log.i("CCAWebView", "loading bundled app")
         if (savedInstanceState == null) webView.loadUrl(APP_ORIGIN + "index.html") else webView.restoreState(savedInstanceState)
     }
 
