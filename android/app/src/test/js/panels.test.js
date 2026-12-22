@@ -86,3 +86,12 @@ test("sources panel lists toggles, the last run and links duplicates to material
   assert.match(html, /본 글 · 수집 기록에만 있음/);
   assert.match(P.sourcesHtml({ sources: [], last_run: {} }, true, "진행"), /가져오는 중…/);
 });
+
+test("backup import summary says what was added, skipped and never imported", () => {
+  assert.equal(
+    P.importSummaryText({ materials: 2, drafts: 1, revisions: 3, publications: 1, docs: 4, settings: true, skipped: 5, dropped_secret_keys: 2 }),
+    "백업을 가져왔습니다: 글감 2 · 초안 1(버전 3) · 발행 기록 1 · 대화·실행 기록 4 · 설정 · 이미 같은 항목 5개 건너뜀 · 키처럼 보이는 설정 2개 제외",
+  );
+  assert.equal(P.importSummaryText({ materials: 0, drafts: 0, revisions: 0, publications: 0, docs: 0, settings: false, skipped: 3, dropped_secret_keys: 0 }),
+    "새로 가져올 항목이 없습니다 · 이미 같은 항목 3개 건너뜀");
+});

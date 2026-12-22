@@ -22,7 +22,7 @@ test("the test fake implements the methods the workflow depends on", async () =>
   const native = fakeNative();
   const missing = [];
   for (const m of called) {
-    if (["secrets.set", "secrets.clear", "backup.export", "share.text"].includes(m)) continue; // 화면 전용 · Kotlin 테스트에서 검사
+    if (["secrets.set", "secrets.clear", "backup.export", "backup.import", "share.text"].includes(m)) continue; // 화면 전용 · Kotlin 테스트에서 검사
     try {
       await native.call(m, {});
     } catch (e) {
@@ -33,7 +33,7 @@ test("the test fake implements the methods the workflow depends on", async () =>
 });
 
 test("new Kotlin handlers read the argument names the web app sends", () => {
-  for (const arg of ['"expectUpdatedAt"', '"expectVersion"', '"expectRevisionId"', '"meta"', '"temperature"', '"source"', '"key"']) {
+  for (const arg of ['"expectUpdatedAt"', '"expectVersion"', '"expectRevisionId"', '"meta"', '"temperature"', '"source"', '"key"', '"text"', '"ledger"']) {
     assert.ok(kotlin.includes(arg), arg);
   }
 });

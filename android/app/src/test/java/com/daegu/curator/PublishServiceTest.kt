@@ -54,6 +54,27 @@ class PublishServiceTest {
     }
 
     @Test
+    fun ledgerSearchFieldsAreKeptOnlyInTheDeviceRecord() {
+        val ledger = MemoryLedger()
+        val meta = JSONObject().put("summary", "요약 ".repeat(200)).put("tags", org.json.JSONArray(listOf("structure", 3)))
+            .put("source_url", "https://src.example/a").put("revision_id", "R-9")
+            .put("fingerprint", "forged").put("pat", "github_pat_Y")
+        val req = request().copy(ledger = meta)
+        PublishService(ledger, GitHubClient(FakeTransport(*putOk("c1"), *putOk("c2")))).publish(req)
+        val record = ledger.saved.getValue("fp-1")
+        assertEquals(400, record.getString("summary").length)
+        assertEquals("[\"structure\"]", record.getJSONArray("tags").toString())
+        assertEquals("https://src.example/a", record.getString("source_url"))
+        assertEquals("R-9", record.getString("revision_id"))
+        assertEquals("fp-1", record.getString("fingerprint"))
+        assertFalse(record.has("pat"))
+        assertFalse(req.files.any { it.text.contains("요약") })
+        // 원본처럼 코드 포인트 400개로 자른다(이모지를 반으로 가르지 않음).
+        val emoji = PublishService.ledgerFields(JSONObject().put("summary", "😀".repeat(401))).getValue("summary") as String
+        assertEquals(400, emoji.codePointCount(0, emoji.length))
+    }
+
+    @Test
     fun samePublicationFingerprintIsNotPublishedTwice() {
         val ledger = MemoryLedger().apply { saved["fp-1"] = JSONObject().put("fingerprint", "fp-1").put("url", "https://old") }
         val transport = FakeTransport()

@@ -9,10 +9,14 @@
  */
 (function (root, factory) {
   const req = typeof require === "function" ? require : null;
-  const api = factory(root.CCACore || (req && req("./core.js")), root.CCARubric || (req && req("./rubric.js")));
+  const api = factory(
+    root.CCACore || (req && req("./core.js")),
+    root.CCARubric || (req && req("./rubric.js")),
+    root.CCASimilarity || (req && req("./similarity.js")),
+  );
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CCAMaterials = api;
-})(typeof self !== "undefined" ? self : this, function (core, rubric) {
+})(typeof self !== "undefined" ? self : this, function (core, rubric, similarity) {
   "use strict";
 
   const VERSION = "materials-v2-android";
@@ -166,7 +170,11 @@
   }
 
   /** 모델을 부르지 않고 멈출 이유(원본 blocked_reason). [판정, 사유, 기존 글감 id] 또는 null. */
-  function blockedReason(material, materials, snap, ctx) {
+  /**
+   * 모델을 부르기 전 코드 검사. [publications]를 주면 원본 phase1_gate 3단계처럼 기발행 글과의
+   * 문장 유사도(similarity.js)로 논점 중복을 막는다. 네 번째 값은 실행 기록에 남길 유사도 근거.
+   */
+  function blockedReason(material, materials, snap, ctx, publications) {
     const body = str(material.body);
     for (const other of materials || []) {
       if (other.id !== material.id && str(other.body) === body) return ["SILENT_DUPLICATE", "이미 수집한 같은 원문입니다. 기존 자료를 열었습니다.", other.id];
@@ -174,6 +182,10 @@
     if (material.id && material.id in snap.temp_rejected) return ["SILENT_REJECTED", "사용자가 보류한 자료입니다. 다시 분석하려면 보류를 먼저 되돌려 주세요.", material.id];
     for (const kw of ctx.rejected_keywords || []) {
       if (kw && (str(material.title) + "\n" + body).includes(kw)) return ["SILENT_REJECTED", `사용자가 제외한 키워드 '${kw}'가 포함되어 새 제안을 만들지 않았습니다.`, material.id];
+    }
+    if (publications && publications.length) {
+      const gate = similarity.publicationGate(material, publications, similarity.DEFAULT_TAG_THRESHOLD);
+      if (!gate.proceed) return [gate.verdict, gate.reason, material.id, gate.detail];
     }
     if (!ctx.allowed_angles.length) return ["SILENT_REJECTED", "사용자가 허용한 글쓰기 방향이 없어 새 제안을 만들지 않았습니다.", material.id];
     return null;

@@ -1,6 +1,6 @@
 # Android ↔ mini_app 기능 대조표
 
-결론: 원본 미니앱의 핵심 흐름(글감 추가·수집 → 전체 원문 구간 분석 → 방향 채택 → 초안·다시 쓰기·복원 → 자료 보강 → 발행)은 Android 단독 앱에서 동작합니다. 다만 **완전 동일은 아닙니다.** Deep Agents 그래프 자체, 기발행 글 n-gram 유사도 게이트, 예약 수집, 임의 선별, 원문 교체·승인 무효화, 백업 가져오기 등은 아래 「남은 차이」에 적었습니다.
+결론: 원본 미니앱의 핵심 흐름(글감 추가·수집 → 전체 원문 구간 분석 → 방향 채택 → 초안·다시 쓰기·복원 → 자료 보강 → 발행)은 Android 단독 앱에서 동작합니다. 다만 **완전 동일은 아닙니다.** Deep Agents 그래프 자체, 예약 수집, 임의 선별, 원문 교체·승인 무효화 등은 아래 「남은 차이」에 적었습니다.
 
 - 기준: `origin/main` @ ef4d416(2026-12-22 확인, 이 브랜치 이후 상류 변경 없음). 원본 경로는 저장소 루트 기준.
 - Android 경로 약어: `web/` = `android/app/src/main/assets/web/`, `kt/` = `android/app/src/main/java/com/daegu/curator/`, `js-test/` = `android/app/src/test/js/`, `kt-test/` = `android/app/src/test/java/com/daegu/curator/`.
@@ -12,6 +12,7 @@
 | **N** | Node 단위·흐름 테스트(`node --test app/src/test/js/*.test.js`, 가짜 브리지) — 로컬 실행 |
 | **J** | 순수 JVM Kotlin 테스트(`scripts/jvm-unit.sh`, 가짜 HTTP) — 로컬 실행 |
 | **R** | Robolectric 테스트(`SqliteStoreTest`·`AppServicesTest`) — 로컬은 컴파일 검사만, 실행은 CI |
+| **G** | 원본 Python 대조(`scripts/similarity-golden.py`가 `mini_app/app.py` 함수를 그대로 실행해 만든 기대값과 JS 결과를 완전 일치로 비교) |
 | **L2** | 실브라우저 조작(`scripts/web-e2e.mjs`, 번들 화면 + 가짜 브리지, 390×844, 밝음·어두움) — 로컬 실행 |
 | **CI** | GitHub Actions `android.yml`의 Gradle 테스트·APK 빌드·에뮬레이터 기동 — 이 작업에서는 아직 실행 안 함 |
 
@@ -62,6 +63,7 @@
 | MaterialBrief 검증(인용 원문 위치·수치 불일치·연구 결과 강등·기준 일치·허용 방향·중복 id) | `materials.py` validate_brief | `materials.js` validateBrief | N(materials) | 구현 |
 | 진행 상태·취소(진행 중 응답 후 저장 없이 종료)·동시 2개·같은 원문 중복 실행 차단 | `material_routes.py` jobs·cancel | `workflow.js` startAnalysis·cancelAnalysis·jobFor, `panels.js` jobPanelHtml | N, L2(화면에서 취소 → 저장 없음·취소 기록) | 구현 |
 | 분석 중 설정·글감이 바뀌면 결과 버림 | `material_routes.py` worker | `workflow.js` runAnalysis + `SqliteStore.saveMaterial(expectUpdatedAt)` | N, R | 구현 |
+| 기발행 글과 논점 중복이면 AI 분석 전에 막기: 태그 + 한국어 글자 2·3-gram 코사인·내용어 Jaccard(가중치 0.34/0.30/0.36, 규칙 tags+ngram·ngram·boundary), 같은 제목 대체 경로, 질의 관련 최근 20개 원장, 사유 `기발행 <id> '<제목>'와 논점 중복(태그 … · 문장 유사도 0.57(제목 0.89·주장 0.86))` | `app.py` similarity_match·ledger_similarity·similarity_reason·publication_ledger·phase1_gate 3단계 | `web/similarity.js` publicationGate, `materials.js` blockedReason, 실행 기록 `trace.similarity` | G(정규화·유니코드 공백·그리스 대소문자·반값 반올림·순위·게이트 20건), N(분석 차단·무관 글 통과) | 구현 — 원본 사본(BM25·짧은 문자열 예외 없음)을 옮김. 원본처럼 분석 전에만 적용(초안·발행은 막지 않음). 원장 id는 `POST-해시` 대신 slug |
 | 모델을 부르지 않은 이유(중복·보류·제외 키워드·허용 방향 없음) 기록 | `material_routes.py` blocked_reason | `materials.js` blockedReason | N | 구현 |
 | 실행 기록 JSON(입력 해시·읽은 구간·도구 수신·결과, 키 없음) 저장·내려받기 | `material_routes.py` material_runs | `workflow.js` saveRun·getRun, `SqliteStore` docs(`run:`), `share.text` | N, R, L2(공유 텍스트에 키 패턴 없음) | 구현 |
 | 보류 판정 자료도 요약·재료 표시, 이유 표시 | `material_routes.py` worker | `materials.js` briefToAnalysis·`panels.js` briefHtml | N | 구현 |
@@ -96,30 +98,30 @@
 | 기능 | 원본 위치 | Android 위치 | 검증 | 상태 |
 |---|---|---|---|---|
 | 사용자가 누른 경우만 GitHub Pages 발행, 중복·동시 발행 차단, 변경 재발행, 실패 시 미기록 | `app.py` api_draft_publish | `kt/PublishService.kt`·`GitHubClient` | J | 구현(이전 작업) |
-| 발행 기록 검색 | `app.py` publication_ledger(제목·본문 요약) | `SqliteStore.listPublications`(제목) | R | 일부 — 본문 요약 검색 없음 |
+| 발행 기록 검색(제목·발행 본문 요약, ASCII만 대소문자 무시, 검색어 200자), 카드에 요약 표시 | `app.py` api_publications·index_publication | `kt/data/PublicationSearch.kt`·`SqliteStore.listPublications`, 발행 시 `PublishService.ledgerFields`(요약 400자·태그·원문 주소·버전, 공개 index.json에는 안 넣음), `web/app.js` renderLedger | J, R, N(발행 인자), L2(본문 검색) | 구현 — 이 기능 전에 발행한 기록은 요약이 없어 제목으로만 찾고 유사도 게이트도 제목만 비교 |
 | 키·PAT은 JS·백업·오류·기록에 없음 | README 보안 | `SecretStore`·`BridgeRouter`·`GeminiClient` | J, R(백업·상태), L2(실행 기록) | 구현 |
 | 원격 페이지가 브리지를 못 씀(번들 화면만, CSP) | — | `MainActivity`·`index.html` CSP | 코드 검토 | 구현(이전 작업) |
 | 피드 XML 외부 엔티티 거부 | — | `FeedFetcher.parseFeed` | J | 구현 |
-| JSON 백업(대화·실행 기록 포함, 키 제외) | — | `SqliteStore.exportAll` | R | 구현 — 가져오기 없음 |
+| JSON 백업(대화·실행 기록 포함, 키 제외) | — | `SqliteStore.exportAll` | R | 구현 |
+| JSON 백업 가져오기: 형식·필드·크기(1천만 자, 항목 수 상한) 검사, 백업 안 중복 id·없는 글감을 가리키는 초안 거절, 기존 항목과 내용이 다르면 전부 거절, 같으면 건너뜀, 한 트랜잭션, 비밀 같은 설정 키 제외·키/토큰 모양 값이 있으면 거절, 결과 요약 후 화면 새로고침 | — (원본에 없음) | `kt/data/BackupImport.kt`·`SqliteStore.importAll`·브리지 `backup.import`·설정 화면 | J(검사·충돌·크기·비밀), R(왕복·충돌 시 무변경), N(요약 문구), L2(거절 사유·성공 후 데스크 표시) | 구현 — 덧붙이기만(덮어쓰기·삭제 없음) |
 
 ## 남은 차이(미구현·대체)
 
 1. **Deep Agents 미사용.** 기기에서 `deepagents`·`pydantic-core` 등을 실행할 수 없어, 모델이 도구를 골라 부르는 그래프 대신 코드가 모든 구간을 순서대로 넘깁니다(구간당 1회 이하 재시도, 종합 1회 재시도). 전체 구간 읽기 검증·수신 기록·취소·결과 검증의 사용자 의미는 유지했지만 같은 엔진은 아닙니다. 실행 기록에 `deep_agents: false`로 표시합니다.
-2. 기발행 글과의 **문자 n-gram 유사도 게이트**(`similarity.py`) 없음. 최근 발행 20개를 모델 문맥에 넣어 `duplicate` 판정을 받고, 원장 id 검증만 합니다.
+2. 유사도 게이트는 `mini_app/app.py` 사본을 옮겼습니다. `src/agent/similarity.py`에만 있는 BM25 가산·짧은 문자열(6자 미만) 예외·태그 소문자화와 2차 LLM 경계 대조는 원본 미니앱도 쓰지 않아 옮기지 않았습니다. 경계 후보는 계산만 하고 화면에 보이지 않습니다.
 3. **예약 수집**(GitHub Actions 07:00) 없음. `지금 가져오기`만 있습니다. 수집 단계의 AI 판정(`--ai`)도 없습니다.
 4. **임의 선별**(침묵 글감 강제 채택·각도 생성) 없음. 대신 `내 방향 쓰기`로 초안을 쓸 수 있습니다.
 5. **원문 교체 → 이전 승인 무효화**(`replace_source`, 필터 `원문 바뀜`) 없음. 필터 항목만 있고 해당 상태를 만들지 않습니다.
 6. 프리셋 마법사·자연어 지침 해석(`parse_brief_rules`) 없음. 설정 값을 직접 입력합니다.
-7. 로컬 git push 발행, 백업 가져오기, 발행 기록 본문 검색 없음.
+7. 로컬 git push 발행 없음. 백업 가져오기는 덧붙이기만 하며 기존 항목을 백업으로 되돌리는 복원(덮어쓰기)은 없습니다.
 8. 분석 중 앱을 재시작하면 작업은 사라집니다(원본과 같음). 취소는 진행 중인 모델 응답이 돌아온 뒤 적용됩니다(원본과 같음).
 9. 수집 단계에서 120,000자를 넘는 페이지는 앞부분만 저장하고 분석 결과의 한계에 표시합니다(원본은 분석 자체를 거절).
 10. YouTube `youtube-transcript-api`·오디오 STT 경로 없음. 최근 YouTube는 자막 요청에 추가 토큰을 요구하는 경우가 있어 실제 기기에서 자막 단계가 실패하고 영상 인식·붙여넣기로 넘어갈 수 있습니다(실네트워크 미검증).
 
-## 이번 작업의 실행 결과(2026-12-22, 로컬)
+## 이번 작업의 실행 결과(2026-12-22, 로컬 · 유사도 게이트·백업 가져오기·본문 검색 추가 후)
 
-- `node --test app/src/test/js/*.test.js` → 161개 통과.
-- `bash scripts/jvm-unit.sh` → 순수 JVM 60개 통과, main 전체 Android 14 API 컴파일 검사 통과(android-all jar). 컴파일 실패가 출력 필터에 가려지지 않게 고쳤습니다.
-- Robolectric 테스트(`SqliteStoreTest` 추가 3개, `AppServicesTest` 4개) → 로컬은 컴파일 검사만, 실행은 CI 필요.
-- `scripts/web-e2e.mjs` → 29개 검사 통과(데스크·조합 중 Enter·YouTube 붙여넣기·추가·분석·실행 기록 공유·보강 대화·추가/해제·초안·다시 쓰기·초안에 반영·평가 기준표·항목 프롬프트·지금 가져오기·스타일 검토·GeekNews 원문·화면에서 분석 취소·어두움 모드·콘솔 오류 없음). 캡처는 저장소 밖에 두었습니다.
-- Gradle 빌드·APK·에뮬레이터 기동은 로컬 Android SDK가 없어 실행하지 못했습니다. CI 결과로 확인해야 합니다.
-- 실제 Gemini·GitHub·외부 사이트 호출은 하지 않았습니다(모두 가짜 전송).
+- `node --test app/src/test/js/*.test.js` → 173개 통과(유사도 원본 대조 9개·분석 차단 흐름 2개 포함, Python이 있으면 기대값을 원본에서 다시 만들어 비교).
+- `bash scripts/jvm-unit.sh` → 순수 JVM 72개 통과, main 전체 Android 14 API 컴파일 검사 통과.
+- Robolectric `SqliteStoreTest`(본문 검색·가져오기 왕복/충돌 추가) → 로컬 jar에 Robolectric 실행기가 없어 임시 스텁으로 타입 검사만 통과, 실행은 CI 필요.
+- `scripts/web-e2e.mjs` → 33개 검사 통과(발행 기록 본문 검색·가져오기 거절/성공·가져온 글감 표시 추가). Termux에서는 playwright-core가 `android` 플랫폼을 거부해 `process.platform`을 `linux`로 보이게 하는 임시 preload(저장소 밖)로 실행했습니다.
+- Gradle 빌드·APK·에뮬레이터는 실행하지 못했습니다(로컬 Android SDK 없음). 실제 Gemini·GitHub 호출 없음.

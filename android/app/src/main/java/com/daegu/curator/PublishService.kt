@@ -23,6 +23,8 @@ data class PublishRequest(
     /** core.js publishFiles 결과. 모두 docs/posts/ 아래여야 한다. */
     val files: List<PublishFile>,
     val pat: String,
+    /** 원장 검색·유사도용(요약·태그·원문 주소·버전). 기기 원장 기록에만 남기고 공개 파일에는 넣지 않는다. */
+    val ledger: JSONObject = JSONObject(),
 )
 
 data class PublishResult(val alreadyPublished: Boolean, val url: String, val commit: String, val record: JSONObject)
@@ -59,6 +61,7 @@ class PublishService(private val ledger: PublicationLedger, private val github: 
                 .put("method", "github_api")
                 .put("commit", commit)
                 .put("files", JSONArray(req.files.map { it.path }))
+            ledgerFields(req.ledger).forEach { (k, v) -> record.put(k, v) }
             ledger.savePublication(record)
             return PublishResult(false, record.optString("url"), commit, record)
         } finally {
@@ -68,5 +71,17 @@ class PublishService(private val ledger: PublicationLedger, private val github: 
 
     companion object {
         const val POSTS_DIR = "docs/posts/"
+        private const val SUMMARY_LIMIT = 400
+
+        /** 허용한 원장 필드만 형식대로 고른다(원본 published_posts 의 summary·tags·source_url, 기록의 revision_id). */
+        internal fun ledgerFields(meta: JSONObject): Map<String, Any> = buildMap {
+            (meta.opt("summary") as? String)?.let { put("summary", takeCodePoints(it, SUMMARY_LIMIT)) }
+            (meta.opt("tags") as? JSONArray)?.let { arr -> put("tags", JSONArray((0 until arr.length()).mapNotNull { arr.opt(it) as? String })) }
+            (meta.opt("source_url") as? String)?.let { put("source_url", it.take(2_000)) }
+            (meta.opt("revision_id") as? String)?.let { put("revision_id", it.take(100)) }
+        }
+
+        private fun takeCodePoints(s: String, n: Int) =
+            if (s.codePointCount(0, s.length) <= n) s else s.substring(0, s.offsetByCodePoints(0, n))
     }
 }

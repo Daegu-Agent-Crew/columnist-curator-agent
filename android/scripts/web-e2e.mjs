@@ -46,6 +46,13 @@ const initScript = `(() => {
               : { status: "ok", media: "web", source_url: url, title: "원문 제목", body: fake.ARTICLE, method: "web_html", note: "", diagnostics: [] },
           "share.text": () => true,
           "backup.export": () => JSON.stringify({ format: "fake" }),
+          // Kotlin 가져오기(BackupImport)는 JVM 테스트가 맡는다. 여기서는 화면 배선만: 충돌이면 거절, 아니면 글감을 더한다.
+          "backup.import": ({ text }) => {
+            const b = JSON.parse(text);
+            if (b.conflict) throw new Error("기기에 이미 있는 항목과 내용이 달라 아무것도 가져오지 않았습니다: 글감 M-imported");
+            for (const m of b.materials) native.db.materials.push(m);
+            return { materials: b.materials.length, drafts: 0, revisions: 0, publications: 0, docs: 0, settings: false, skipped: 0, dropped_secret_keys: 1 };
+          },
         }, {
           // window.__slowRead 가 켜지면 원문 읽기 응답을 늦춰 화면의 '분석 취소'를 누를 시간을 만든다.
           gemini: { read: (a) => window.__slowRead ? new Promise((r) => setTimeout(() => r(g.handler(a)), 2500)) : g.handler(a) },
@@ -211,6 +218,31 @@ try {
   check("취소 후 저장 없음", await page.waitForFunction(() => document.getElementById("detailBody").textContent.includes("분석 취소됨"), null, { timeout: 8000 }).then(() => true, () => false));
   check("취소된 실행 기록", (await db((d, id) => !d.materials.find((m) => m.id === id).analysis && Object.values(d.docs).some((x) => x.status === "cancelled"), collectedId)));
   await page.evaluate(() => (window.__slowRead = false));
+
+  // 발행 기록: 제목뿐 아니라 발행 본문 요약으로도 찾는다(원본 api_publications)
+  await db((d) => d.publications.push(
+    { fingerprint: "fp-a", slug: "2026-12-10-a", title: "첫 번째 칼럼", summary: "야간 분류 자동화 현장을 다뤘다.", published_at: "2026-12-10T09:00:00+09:00", url: "https://x.example/a" },
+    { fingerprint: "fp-b", slug: "2026-12-11-b", title: "두 번째 칼럼", summary: "커피 이야기", published_at: "2026-12-11T09:00:00+09:00", url: "https://x.example/b" },
+  ));
+  await domClick('[data-action="back"]');
+  await domClick('[data-tab="publications"]');
+  await domFill("#pub-query", "야간 분류");
+  await domClick('[data-action="pub-search"]');
+  check("발행 기록 본문 요약 검색", (await waitText("1개 · 1 / 1페이지")) && (await text()).includes("첫 번째 칼럼") && (await text()).includes("야간 분류 자동화 현장을 다뤘다.") && !(await text()).includes("두 번째 칼럼"));
+
+  // 백업 가져오기: 거절이면 사유를 보여 주고 아무것도 더하지 않으며, 성공하면 데스크에 바로 보인다
+  await domClick("#settingsBtn");
+  await page.waitForSelector("#import-box", { state: "attached" });
+  const before = await db((d) => d.materials.length);
+  await domFill("#import-box", JSON.stringify({ conflict: true, materials: [{ id: "M-imported", title: "가져온 글감", body: "본문", status: "new" }] }));
+  await domClick('[data-action="import"]');
+  check("가져오기 충돌 → 사유 표시·변화 없음", (await waitText("아무것도 가져오지 않았습니다")) && (await db((d) => d.materials.length)) === before && (await page.evaluate(() => document.getElementById("import-box").value.length)) > 0);
+  await domFill("#import-box", JSON.stringify({ materials: [{ id: "M-imported", title: "가져온 글감", body: "본문", status: "new" }] }));
+  await domClick('[data-action="import"]');
+  check("가져오기 성공 → 결과 요약", await waitText("백업을 가져왔습니다: 글감 1 · 키처럼 보이는 설정 1개 제외"));
+  await domClick('[data-action="back"]');
+  await domClick('[data-tab="inbox"]');
+  check("가져온 글감이 데스크에 보임", await waitText("가져온 글감"));
 
   // 다크 모드
   await page.emulateMedia({ colorScheme: "dark" });

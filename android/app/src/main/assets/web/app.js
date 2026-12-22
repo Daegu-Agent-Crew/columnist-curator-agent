@@ -309,7 +309,7 @@
         .map(
           (p) =>
             `<div class="lentry"><span class="lid">${esc(kst(p.published_at))}</span><strong>${esc(p.title)}</strong>` +
-            `<p>${esc(p.target || "")}</p><div class="btnrow">` +
+            `<p>${esc(p.summary || p.target || "")}</p><div class="btnrow">` +
             (isHttp(p.url) ? `<a class="btn" href="${esc(p.url)}">발행한 글 보기</a>` : "") +
             (p.draft_id ? `<button class="btn" type="button" data-open-draft="${esc(p.draft_id)}">초안 열기</button>` : "") +
             `</div></div>`,
@@ -355,8 +355,11 @@
       `<div class="field"><label for="s-branch">브랜치</label><input id="s-branch" type="text" value="${esc(s.branch)}" autocapitalize="off"></div>` +
       `<div class="field"><label for="s-pages">Pages 기본 주소</label><input id="s-pages" type="url" value="${esc(s.pagesBase)}"></div>` +
       `<div class="btnrow"><button class="btn primary" type="button" data-action="settings-save">설정 저장</button></div></div>` +
-      `<div class="sect"><h2>백업</h2><p class="note">글감·초안·버전·발행 기록·보강 대화·실행 기록·설정을 JSON으로 내보냅니다. 키·PAT는 포함하지 않습니다. 가져오기는 아직 없습니다.</p>` +
-      `<div class="btnrow"><button class="btn" type="button" data-action="export">JSON 내보내기</button></div><textarea id="export-box" class="export-box" hidden readonly></textarea></div>`;
+      `<div class="sect"><h2>백업</h2><p class="note">글감·초안·버전·발행 기록·보강 대화·실행 기록·설정을 JSON으로 내보냅니다. 키·PAT는 포함하지 않습니다.</p>` +
+      `<div class="btnrow"><button class="btn" type="button" data-action="export">JSON 내보내기</button></div><textarea id="export-box" class="export-box" hidden readonly></textarea>` +
+      `<div class="field"><label for="import-box">백업 가져오기</label><textarea id="import-box" class="export-box" placeholder="내보낸 JSON을 붙여 넣으세요" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea></div>` +
+      `<p class="note">없는 항목만 더합니다. 기기에 있는 항목과 내용이 다르거나 형식이 틀리면 아무것도 바꾸지 않습니다. 키·PAT는 가져오지 않습니다.</p>` +
+      `<div class="btnrow"><button class="btn" type="button" data-action="import">JSON 가져오기</button></div><p class="meta" role="status" id="importStatus"></p></div>`;
   }
 
   // ------------------------------------------------------------------ 라우팅
@@ -571,6 +574,23 @@
       });
       toast("설정을 저장했습니다");
       await render();
+    },
+    import: async () => {
+      const text = value("import-box");
+      if (!text.trim()) return toast("가져올 백업 JSON을 붙여 넣어 주세요", true);
+      try {
+        const msg = panels.importSummaryText(await call("backup.import", { text }));
+        await load();
+        await render();
+        const status = $("importStatus");
+        if (status) status.textContent = msg;
+        toast(msg);
+      } catch (e) {
+        // 거절 사유를 상자 아래에 남기고(붙여 넣은 내용은 유지), 알림은 공통 처리에 맡긴다.
+        const status = $("importStatus");
+        if (status) status.textContent = e.message || String(e);
+        throw e;
+      }
     },
     export: async () => {
       const box = $("export-box");

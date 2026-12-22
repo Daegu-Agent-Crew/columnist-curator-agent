@@ -59,7 +59,7 @@
 
     <div id="tab-publications" hidden>
       <div class="section-toolbar"><div><h2>발행한 글</h2><p>이 앱에서 발행한 글을 최신순으로 모았습니다.</p></div></div>
-      <div class="btnrow"><input type="search" id="pub-query" aria-label="발행 글 제목 검색" placeholder="제목 검색" autocomplete="off"><button class="btn" type="button" data-action="pub-search">검색</button></div>
+      <div class="btnrow"><input type="search" id="pub-query" aria-label="발행 글 제목·내용 검색" placeholder="제목·내용 검색" autocomplete="off"><button class="btn" type="button" data-action="pub-search">검색</button></div>
       <div class="ledger-list" id="ledgerList"></div>
     </div>
   </section>
@@ -90,6 +90,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="core.js"></script>
 <script src="rubric.js"></script>
+<script src="similarity.js"></script>
 <script src="materials.js"></script>
 <script src="workflow.js"></script>
 <script src="desk.js"></script>

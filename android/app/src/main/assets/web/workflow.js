@@ -38,6 +38,7 @@
     const core = deps.core;
     const R = deps.rubric || (typeof require === "function" ? require("./rubric.js") : self.CCARubric);
     const M = deps.materials || (typeof require === "function" ? require("./materials.js") : self.CCAMaterials);
+    const S = deps.similarity || (typeof require === "function" ? require("./similarity.js") : self.CCASimilarity);
     const today = deps.today || localDate;
     const now = deps.now || (() => new Date().toISOString());
     const clock = deps.clock || (() => Date.now());
@@ -223,11 +224,13 @@
       const env = await settingsSnapshot();
       if (m.status === "drafted") throw new Error("채택한 자료입니다. 다시 분석하려면 채택을 되돌려 주세요.");
       M.sourceChunks(m.body); // 비었거나 120,000자를 넘으면 여기서 멈춘다(잘라서 분석하지 않음)
-      const block = M.blockedReason(m, env.materials, env.snap, env.ctx);
+      const block = M.blockedReason(m, env.materials, env.snap, env.ctx, env.pubs);
       if (block) {
-        const [detail, reason, existingId] = block;
+        const [detail, reason, existingId, similarity] = block;
         const runId = newId();
-        await saveRun(runId, m, "skipped", { engine: "code_guard", outcome: detail, reason, tool_calls: [], model_called: false });
+        const trace = { engine: "code_guard", outcome: detail, reason, tool_calls: [], model_called: false };
+        if (similarity) trace.similarity = similarity;
+        await saveRun(runId, m, "skipped", trace);
         const job = { id: runId, materialId: id, status: "skipped", progress: reason, read: 0, total: 0, result: { blocked: true, detail, message: reason, existing_id: existingId } };
         jobs.set(runId, job);
         return { job: jobView(job), promise: Promise.resolve(job.result) };
@@ -802,8 +805,17 @@
       } catch (_e) {
         remote = [];
       }
+      const material = d.material_id ? await call("materials.get", { id: d.material_id }) : null;
+      // 원장 검색·유사도 게이트용(원본 index_publication). 공개 index.json 항목(entry)에는 넣지 않는다.
+      const ledger = {
+        summary: S.publicationSummary(d.content),
+        tags: material ? S.deriveTags(`${material.title || ""}\n${Array.from(String(material.body || "")).slice(0, 8000).join("")}`) : [],
+        source_url: (material && material.url) || "",
+        revision_id: d.revision_id || "",
+      };
       return call("github.publish", {
         draftId,
+        ledger,
         fingerprint: core.publicationFingerprint(d, s),
         repo,
         branch: s.branch,

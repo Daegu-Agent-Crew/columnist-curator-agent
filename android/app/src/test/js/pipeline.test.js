@@ -417,3 +417,32 @@ test("a GeekNews topic is stored with the followed original and its topic link",
   assert.equal(again.duplicate.id, material.id, "토픽 주소로 다시 넣어도 중복으로 본다");
   void native;
 });
+
+test("a material too similar to an already-published post is blocked before any model call", async () => {
+  const { native, wf } = setup();
+  native.db.publications = [{
+    slug: "2026-12-10-night-sort", draft_id: "D-old", title: "쿠팡 물류센터 야간 분류 자동화",
+    summary: "쿠팡 물류센터 야간 분류 자동화 사례를 정리했다.",
+    tags: [], published_at: "2026-12-10T09:00:00+09:00", target: "o/r:main:docs/posts/2026-12-10-night-sort.md",
+  }];
+  const m = await pasted(wf, ARTICLE, "쿠팡 물류센터 야간 분류 자동화 사례");
+  const result = await (await wf.startAnalysis(m.id)).promise;
+  assert.equal(result.blocked, true);
+  assert.equal(result.detail, "SILENT_DUPLICATE");
+  assert.match(result.message, /^기발행 2026-12-10-night-sort '쿠팡 물류센터 야간 분류 자동화'와 논점 중복\(문장 유사도 0\.\d\d\(제목 /);
+  assert.equal(result.existing_id, m.id, "막힌 글감을 그대로 보여 준다(다른 글감으로 이동하지 않음)");
+  assert.equal(native.gemini.log.length, 0);
+  const run = Object.values(native.db.docs).find((d) => d.run_id);
+  assert.equal(run.trace.engine, "code_guard");
+  assert.equal(run.trace.similarity.matched, "2026-12-10-night-sort");
+  assert.equal(run.trace.similarity.by, "ngram");
+});
+
+test("an unrelated published post does not block analysis", async () => {
+  const { native, wf } = setup();
+  native.db.publications = [{ slug: "2026-12-01-coffee", title: "커피 원두 고르는 법", summary: "로스팅 날짜와 산지를 본다.", tags: [], published_at: "2026-12-01" }];
+  const m = await pasted(wf);
+  const saved = await (await wf.startAnalysis(m.id)).promise;
+  assert.ok(!saved.blocked);
+  assert.ok(native.gemini.log.length > 0);
+});

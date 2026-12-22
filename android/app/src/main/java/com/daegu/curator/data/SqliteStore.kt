@@ -232,12 +232,16 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /** 검색어가 있으면 제목·발행 본문 요약에서 찾는다([PublicationSearch], 원본 api_publications). */
     fun listPublications(query: String, limit: Int): List<JSONObject> {
-        val q = query.trim()
-        val sql = "SELECT json FROM publications" + (if (q.isNotEmpty()) " WHERE title LIKE ? ESCAPE '\\'" else "") + " ORDER BY published_at DESC, seq DESC LIMIT ?"
-        val like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        val args = if (q.isNotEmpty()) arrayOf(like, limit.toString()) else arrayOf(limit.toString())
-        return readableDatabase.rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(JSONObject(c.getString(0))) } }
+        val q = PublicationSearch.query(query)
+        val sql = "SELECT json FROM publications ORDER BY published_at DESC, seq DESC" + if (q.isEmpty()) " LIMIT ?" else ""
+        val args = if (q.isEmpty()) arrayOf(limit.toString()) else null
+        return readableDatabase.rawQuery(sql, args).use { c ->
+            buildList {
+                while (c.moveToNext() && size < limit) JSONObject(c.getString(0)).let { if (PublicationSearch.matches(it, q)) add(it) }
+            }
+        }
     }
 
     fun draftPublication(draftId: String): JSONObject? =
@@ -262,13 +266,62 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
     }
 
     fun exportAll(): JSONObject = JSONObject()
-        .put("format", "columnist-desk-android/1")
+        .put("format", BackupImport.FORMAT)
         .put("exported_at", now())
         .put("materials", JSONArray(listMaterials()))
         .put("drafts", JSONArray(listDrafts()))
         .put("publications", JSONArray(listPublications("", 10_000)))
         .put("settings", getSettings())
         .put("docs", allDocs())
+
+    /**
+     * [exportAll] 백업을 한 트랜잭션으로 가져온다([BackupImport] 가 검사·충돌 판정). 하나라도 실패하면 아무것도 바뀌지 않는다.
+     * 기존 항목은 덮어쓰지 않고, 비밀 저장소([SecretStore])는 건드리지 않는다.
+     */
+    fun importAll(text: String): JSONObject {
+        val backup = BackupImport.parse(text)
+        lateinit var plan: ImportPlan
+        writableDatabase.transaction {
+            plan = BackupImport.plan(backup, exportAll())
+            // 목록은 최신 먼저 내보내므로 오래된 것부터 넣어 순서(seq)를 지킨다.
+            plan.materials.asReversed().forEach { m ->
+                val now = now()
+                insertOrThrow("materials", null, ContentValues().apply {
+                    put("id", m.getString("id")); put("json", m.toString())
+                    put("created_at", m.optString("created_at").ifEmpty { now }); put("updated_at", m.optString("updated_at").ifEmpty { now })
+                })
+            }
+            plan.drafts.asReversed().forEach { d ->
+                val id = d.getString("draft_id")
+                insertOrThrow("drafts", null, ContentValues().apply {
+                    put("id", id); put("material_id", d.getString("material_id")); put("title", d.getString("title"))
+                    put("angle_label", d.getString("angle_label")); put("note", d.getString("note"))
+                    put("created_at", d.getString("created_at").ifEmpty { now() }); put("updated_at", d.getString("updated_at").ifEmpty { now() })
+                })
+                val revs = d.getJSONArray("revisions")
+                for (i in 0 until revs.length()) {
+                    val r = revs.getJSONObject(i)
+                    val revId = r.getString("rev_id")
+                    insertOrThrow("revisions", null, ContentValues().apply {
+                        put("rev_id", revId); put("draft_id", id); put("kind", r.getString("kind"))
+                        put("content", r.getString("content")); put("note", r.getString("note")); put("created_at", r.getString("created_at"))
+                    })
+                    r.optJSONObject("references")?.let { putReferences(this, revId, it, replace = false) }
+                    r.optJSONObject("meta")?.let { kvPut(this, META_PREFIX + revId, it.toString(), replace = false) }
+                }
+                d.optJSONObject("display")?.let { kvPut(this, DISPLAY_PREFIX + id, it.toString(), replace = false) }
+            }
+            plan.publications.forEach { p ->
+                insertOrThrow("publications", null, ContentValues().apply {
+                    put("fingerprint", p.getString("fingerprint")); put("draft_id", p.optString("draft_id")); put("title", p.optString("title"))
+                    put("published_at", p.optString("published_at").ifEmpty { now() }); put("json", p.toString())
+                })
+            }
+            plan.docs.forEach { (k, v) -> kvPut(this, DOC_PREFIX + k, v.toString(), replace = false) }
+            plan.settings?.let { kvPut(this, "settings", it.toString(), replace = true) }
+        }
+        return plan.summary()
+    }
 
     private inline fun SQLiteDatabase.transaction(block: SQLiteDatabase.() -> Unit) {
         beginTransaction()
@@ -281,12 +334,12 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
     }
 
     companion object {
-        private val SECRET_KEY_RE = Regex("(?i)(key|token|secret|password|pat$)")
+        private val SECRET_KEY_RE = BackupImport.SECRET_KEY_RE
         private const val CONTEXT_PREFIX = "draft_context:"
         private const val DISPLAY_PREFIX = "draft_display:"
         private const val META_PREFIX = "revision_meta:"
         private const val DOC_PREFIX = "doc:"
-        private val DOC_KEY_RE = Regex("^(enrichment|run|collect):[A-Za-z0-9_.:-]{1,100}$")
+        private val DOC_KEY_RE = BackupImport.DOC_KEY_RE
         private fun now() = OffsetDateTime.now().toString()
 
         /** 직전 값보다 반드시 뒤인 시각(같은 밀리초 안에 두 번 저장해도 충돌 검사가 동작하게). */

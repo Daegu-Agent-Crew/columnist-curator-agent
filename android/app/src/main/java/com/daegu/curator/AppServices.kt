@@ -100,7 +100,10 @@ class AppServices(context: Context) {
             val arr = a.getJSONArray("files")
             val files = (0 until arr.length()).map { i -> arr.getJSONObject(i).let { f -> PublishFile(f.getString("path"), f.getString("text")) } }
             val result = publisher.publish(
-                PublishRequest(a.getString("draftId"), a.getString("fingerprint"), a.getString("repo"), a.getString("branch"), a.getJSONObject("entry"), files, pat),
+                PublishRequest(
+                    a.getString("draftId"), a.getString("fingerprint"), a.getString("repo"), a.getString("branch"), a.getJSONObject("entry"), files, pat,
+                    a.optJSONObject("ledger") ?: JSONObject(),
+                ),
             )
             // 업로드가 성공한 PAT 만, 사용자가 "기억"을 고른 경우에만 저장한다.
             if (a.optBoolean("remember") && a.optString("pat").isNotBlank()) secrets.setPat(a.optString("pat"))
@@ -108,6 +111,8 @@ class AppServices(context: Context) {
         },
 
         "backup.export" handles { store.exportAll().toString(2) },
+        // 덧붙이기만 한다(기존 항목 덮어쓰기 없음). 검사·충돌에 걸리면 아무것도 바꾸지 않는다. 키·PAT 는 가져오지 않는다.
+        "backup.import" handles { a -> store.importAll(a.getString("text")) },
 
         // 실행 기록·백업 JSON 을 다른 앱(파일·메일 등)으로 보낸다. 무엇을 보낼지는 사용자가 고른다.
         "share.text" handles { a ->

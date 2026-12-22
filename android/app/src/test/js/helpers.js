@@ -134,7 +134,12 @@ function fakeNative(overrides = {}, opts = {}) {
       if (!latest.references && legacyReferences) latest.references = d.references = legacyReferences;
       return clone(d);
     },
-    "publications.list": () => clone(db.publications),
+    // Kotlin PublicationSearch 처럼 제목·요약에서 ASCII 대소문자만 접어 찾는다.
+    "publications.list": ({ query }) => {
+      const low = (x) => String(x || "").replace(/[A-Z]/g, (c) => c.toLowerCase());
+      const q = String(query || "").trim();
+      return clone(q ? db.publications.filter((p) => low(`${p.title || ""} ${p.summary || ""}`).includes(low(q))) : db.publications);
+    },
     "fetch.media": ({ url }) => ({ status: "ok", media: "web", source_url: url, title: "원문 제목", body: ARTICLE, method: "web_html", note: "", diagnostics: [] }),
     "sources.fetch": () => ({ items: [], error: "" }),
     "gemini.generate": (a) => gemini.handler(a),

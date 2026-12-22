@@ -163,6 +163,10 @@ test("publishing merges the remote index and sends only docs/posts files", async
   assert.equal(sent.pat, "github_pat_typed");
   assert.equal(sent.fingerprint, core.publicationFingerprint(draft, core.defaultSettings()));
   assert.equal(sent.repo, "Daegu-Agent-Crew/columnist-curator-agent");
+  // 원장 검색·유사도용 요약은 기기 원장에만 남기고 공개 index.json 항목에는 넣지 않는다.
+  assert.deepEqual(sent.ledger, { summary: "본문", tags: [], source_url: "", revision_id: draft.revision_id });
+  assert.equal(sent.entry.summary, undefined);
+  assert.ok(!sent.files[2].text.includes("summary"));
 });
 
 test("publishing refuses a malformed target repository before any network call", async () => {

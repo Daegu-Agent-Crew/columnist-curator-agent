@@ -147,6 +147,16 @@ class SqliteStoreTest {
     }
 
     @Test
+    fun publicationSearchCoversPublishedBodySummary() {
+        store.savePublication(JSONObject().put("fingerprint", "fp1").put("title", "Night Post").put("summary", "야간 분류 자동화 사례").put("published_at", "2026-12-22T10:00:00+09:00"))
+        store.savePublication(JSONObject().put("fingerprint", "fp2").put("title", "예전 글").put("published_at", "2026-12-22T11:00:00+09:00"))
+        assertEquals(listOf("fp1"), store.listPublications("분류 자동화", 20).map { it.getString("fingerprint") })
+        assertEquals(listOf("fp1"), store.listPublications("night", 20).map { it.getString("fingerprint") })
+        assertEquals(listOf("fp2"), store.listPublications("예전", 20).map { it.getString("fingerprint") })
+        assertEquals(listOf("fp2", "fp1"), store.listPublications("  ", 20).map { it.getString("fingerprint") })
+    }
+
+    @Test
     fun settingsNeverPersistSecretLookingKeys() {
         store.saveSettings(JSONObject().put("audience", "독자").put("geminiKey", "AIza-x").put("github_pat", "p").put("apiToken", "t"))
         val settings = store.getSettings()
@@ -164,6 +174,47 @@ class SqliteStoreTest {
         assertEquals(1, dump.getJSONArray("materials").length())
         assertEquals(1, dump.getJSONArray("drafts").getJSONObject(0).getJSONArray("revisions").length())
         assertTrue(dump.has("settings"))
+    }
+
+    @Test
+    fun exportedBackupImportsIntoAFreshStoreAndConflictsChangeNothing() {
+        val m = store.saveMaterial(JSONObject().put("title", "야간 분류").put("body", "본문"))
+        val d = store.createDraft(m.getString("id"), "초안", "방향", "본문", "", refs("인용"))
+        store.addRevision(d.getString("draft_id"), "revise", "고친 본문", "")
+        store.savePublication(JSONObject().put("fingerprint", "fp1").put("title", "초안").put("draft_id", d.getString("draft_id")).put("summary", "고친 본문"))
+        store.putDoc("run:J-1", JSONObject().put("run_id", "J-1"), null)
+        store.saveSettings(JSONObject().put("tone", "건조하게"))
+        val text = store.exportAll().toString(2)
+
+        val fresh = SqliteStore(RuntimeEnvironment.getApplication(), dbName = null)
+        try {
+            val summary = fresh.importAll(text)
+            assertEquals(1, summary.getInt("materials"))
+            assertEquals(2, summary.getInt("revisions"))
+            val draft = fresh.getDraft(d.getString("draft_id"))!!
+            assertEquals("고친 본문", draft.getString("content"))
+            assertEquals(listOf("draft", "revise"), (0 until 2).map { draft.getJSONArray("revisions").getJSONObject(it).getString("kind") })
+            assertEquals("fp1", draft.getJSONObject("publication").getString("fingerprint"))
+            assertEquals(listOf("fp1"), fresh.listPublications("고친", 20).map { it.getString("fingerprint") })
+            assertNotNull(fresh.getDoc("run:J-1"))
+            assertEquals("건조하게", fresh.getSettings().getString("tone"))
+            assertEquals(0, fresh.importAll(text).getInt("materials")) // 같은 백업 다시: 변화 없음
+
+            val conflicting = JSONObject(text)
+            conflicting.getJSONArray("materials").getJSONObject(0).put("title", "다른 제목")
+            conflicting.put("drafts", org.json.JSONArray()).put("docs", JSONObject().put("run:J-2", JSONObject()))
+            val other = SqliteStore(RuntimeEnvironment.getApplication(), dbName = null)
+            try {
+                other.saveMaterial(JSONObject(m.toString()))
+                assertThrows(UserFacingException::class.java) { other.importAll(conflicting.toString()) }
+                assertNull("충돌이면 다른 항목도 들어가지 않는다", other.getDoc("run:J-2"))
+                assertEquals("야간 분류", other.listMaterials().single().getString("title"))
+            } finally {
+                other.close()
+            }
+        } finally {
+            fresh.close()
+        }
     }
 
     @Test

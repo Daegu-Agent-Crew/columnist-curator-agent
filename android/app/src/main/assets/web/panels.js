@@ -219,5 +219,20 @@
     );
   }
 
-  return { esc, jobPanelHtml, briefHtml, runsHtml, sourceNotesHtml, enrichmentHtml, draftScoreHtml, rubricRow, rubricSettingsHtml, sourcesHtml };
+  /** backup.import 결과(Kotlin ImportPlan.summary)를 한 줄로. */
+  function importSummaryText(r) {
+    const parts = [];
+    if (r.materials) parts.push(`글감 ${r.materials}`);
+    if (r.drafts) parts.push(`초안 ${r.drafts}(버전 ${r.revisions})`);
+    if (r.publications) parts.push(`발행 기록 ${r.publications}`);
+    if (r.docs) parts.push(`대화·실행 기록 ${r.docs}`);
+    if (r.settings) parts.push("설정");
+    const head = parts.length ? "백업을 가져왔습니다: " + parts.join(" · ") : "새로 가져올 항목이 없습니다";
+    const tail = [];
+    if (r.skipped) tail.push(`이미 같은 항목 ${r.skipped}개 건너뜀`);
+    if (r.dropped_secret_keys) tail.push(`키처럼 보이는 설정 ${r.dropped_secret_keys}개 제외`);
+    return [head].concat(tail).join(" · ");
+  }
+
+  return { esc, jobPanelHtml, briefHtml, runsHtml, sourceNotesHtml, enrichmentHtml, draftScoreHtml, rubricRow, rubricSettingsHtml, sourcesHtml, importSummaryText };
 });
