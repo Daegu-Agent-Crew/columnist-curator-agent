@@ -1,32 +1,24 @@
-/* 화면 — 글감 / 초안 / 발행 / 설정. 순서는 workflow.js, 규칙은 core.js, 저장·네트워크는 Kotlin 브리지. */
+/* 화면 — 원본 mini_app 데스크(현황·글감/초안/발행 탭·상세·설정 별도 화면). 화면 이동·필터·페이지 규칙은 desk.js,
+ * 편집 순서는 workflow.js, 편집 규칙은 core.js, 저장·네트워크는 Kotlin 브리지. */
 (function () {
   "use strict";
   const core = window.CCACore;
+  const desk = window.CCADesk;
   const call = window.CCABridge.call;
   const wf = window.CCAWorkflow.createWorkflow({ call, core });
   const esc = core.escapeHtml;
-  const view = document.getElementById("view");
-  const PAGE = 20;
-  const STATUS = {
-    new: ["분석 대기", "new"],
-    filtered: ["게이트 보류", "filtered"],
-    analyzed: ["분석 완료", "analyzed"],
-    silent: ["AI 보류", "silent"],
-    held: ["보류", "held"],
-    rejected: ["제외", "rejected"],
-    drafted: ["초안 있음", "drafted"],
-  };
-  const state = { tab: "materials", detail: null, filter: "all", draftFilter: "all", shown: PAGE, addOpen: false, pubQuery: "" };
+  const $ = (id) => document.getElementById(id);
+  let state = desk.initialState();
+  let data = { materials: [], drafts: [], pubs: [] };
 
   // ------------------------------------------------------------------ 공통
   let toastTimer = null;
   function toast(message, isError) {
-    const el = document.getElementById("toast");
+    const el = $("toast");
     el.textContent = message;
-    el.className = "toast" + (isError ? " error" : "");
-    el.hidden = false;
+    el.className = "toast show" + (isError ? " error" : "");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (el.hidden = true), isError ? 6000 : 3000);
+    toastTimer = setTimeout(() => (el.className = "toast"), isError ? 6000 : 3000);
   }
 
   async function busy(el, fn) {
@@ -41,29 +33,13 @@
     }
   }
 
-  function kst(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d)) return String(iso);
-    return d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-  }
-
-  function host(url) {
-    try {
-      return new URL(url).hostname;
-    } catch (_e) {
-      return "직접 입력";
-    }
-  }
-
-  function badge(status) {
-    const [label, cls] = STATUS[status] || [status, ""];
-    return `<span class="badge ${cls}">${esc(label)}</span>`;
-  }
+  const kst = (iso) => desk.kstStamp(iso) || String(iso || "");
+  const isHttp = (url) => /^https?:\/\//i.test(String(url || ""));
 
   function copyText(text) {
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.setAttribute("readonly", "");
     document.body.appendChild(ta);
     ta.select();
     let ok = false;
@@ -81,168 +57,240 @@
     return drafts.map((d) => {
       const fp = core.publicationFingerprint(d, s);
       const pub = d.publication;
-      return { draft: d, published: !!(pub && pub.fingerprint === fp), changed: !!(pub && pub.fingerprint !== fp) };
+      return { draft: d, draft_id: d.draft_id, published: !!(pub && pub.fingerprint === fp), changed: !!(pub && pub.fingerprint !== fp) };
     });
   }
 
-  // ------------------------------------------------------------------ 상단 현황
-  async function renderStats() {
+  async function load() {
     const [materials, drafts, pubs] = await Promise.all([call("materials.list"), call("drafts.list"), call("publications.list", { query: "", limit: 1000 })]);
-    const waiting = (await draftStates(drafts)).filter((x) => !x.published).length;
-    const todo = materials.filter((m) => m.status === "new").length;
-    document.getElementById("stats").innerHTML =
-      `<button data-go="materials" data-filter="new"><b>${todo}</b><span>분석할 글감</span></button>` +
-      `<button data-go="drafts" data-filter="waiting"><b>${waiting}</b><span>발행 대기 초안</span></button>` +
-      `<button data-go="publications"><b>${pubs.length}</b><span>발행한 글</span></button>`;
+    data = { materials, drafts: await draftStates(drafts), pubs };
+  }
+
+  function closeMenus() {
+    ["filterMenu", "dotsMenu"].forEach((id) => ($(id).hidden = true));
+    ["filterBtn", "dotsBtn"].forEach((id) => $(id).setAttribute("aria-expanded", "false"));
+  }
+
+  function toggleMenu(menuId, btnId) {
+    const willOpen = $(menuId).hidden;
+    closeMenus();
+    if (willOpen) {
+      $(menuId).hidden = false;
+      $(btnId).setAttribute("aria-expanded", "true");
+    }
+  }
+
+  function setPager(name, info) {
+    const pager = $(name + "Pager");
+    pager.hidden = !info.total;
+    pager.innerHTML = desk.pagerHtml(name, info);
+  }
+
+  // ------------------------------------------------------------------ 상단 현황 · 탭
+  function renderSummary() {
+    $("pendingCount").textContent = data.materials.filter((m) => desk.statusOf(m).key === "pending").length;
+    $("unpublishedCount").textContent = data.drafts.filter((r) => !r.published).length;
+    $("publishedCount").textContent = data.pubs.length;
+    $("draftCount").textContent = data.drafts.length ? String(data.drafts.length) : "";
+  }
+
+  function renderTabs() {
+    document.querySelectorAll(".tab").forEach((t) => {
+      const on = t.dataset.tab === state.tab;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("tab-inbox").hidden = state.tab !== "inbox";
+    $("tab-drafts").hidden = state.tab !== "drafts";
+    $("tab-publications").hidden = state.tab !== "publications";
+    $("inboxTools").hidden = state.tab !== "inbox";
   }
 
   // ------------------------------------------------------------------ 글감
-  async function renderMaterials() {
-    const all = await call("materials.list");
-    const filters = { all: () => true, new: (m) => m.status === "new", analyzed: (m) => m.status === "analyzed", drafted: (m) => m.status === "drafted", parked: (m) => ["filtered", "silent", "held", "rejected"].includes(m.status) };
-    const list = all.filter(filters[state.filter] || filters.all);
-    const options = [["all", "전체"], ["new", "분석 대기"], ["analyzed", "분석 완료"], ["drafted", "초안 있음"], ["parked", "보류·제외"]]
-      .map(([v, l]) => `<option value="${v}"${state.filter === v ? " selected" : ""}>${l}</option>`)
-      .join("");
-    view.innerHTML =
-      `<div class="card"><button class="btn ghost" data-action="toggle-add">${state.addOpen ? "－ 접기" : "＋ 글감 추가"}</button>` +
-      `<div id="add-box"${state.addOpen ? "" : " hidden"}>` +
-      `<label for="add-url">URL</label><input id="add-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off">` +
-      `<label for="add-title">제목(선택 — 비우면 원문·AI 제목)</label><input id="add-title" type="text" autocomplete="off">` +
-      `<label for="add-text">본문 붙여넣기(선택 — 넣으면 URL 을 내려받지 않음)</label><textarea id="add-text"></textarea>` +
-      `<div class="row"><button class="btn" data-action="add">추가</button></div></div></div>` +
-      `<div class="row"><select id="filter">${options}</select></div>` +
-      (list.length ? "" : `<div class="empty">글감이 없습니다.</div>`) +
-      list
-        .slice(0, state.shown)
-        .map(
-          (m) =>
-            `<div class="card item" data-open-material="${esc(m.id)}"><h3>${esc(m.title)}</h3>` +
-            `<div>${badge(m.status)}<span class="meta">${esc(host(m.url))} · ${esc(kst(m.added_at || m.created_at))}</span></div></div>`,
-        )
-        .join("") +
-      (list.length > state.shown ? `<div class="row"><button class="btn ghost" data-action="more">더 보기 (${list.length - state.shown})</button></div>` : "");
+  function renderInbox() {
+    $("filterMenu").innerHTML = desk.filterMenuHtml(data.materials, state.filter);
+    const cur = $("filterCur");
+    cur.hidden = state.filter === "all";
+    cur.textContent = state.filter === "all" ? "" : "· " + desk.filterKo(state.filter);
+    $("filterBtn").classList.toggle("on", state.filter !== "all");
+    const info = desk.paginate(desk.filterItems(data.materials, state.filter), state.inboxPage);
+    state.inboxPage = info.page;
+    setPager("inbox", info);
+    $("inboxList").innerHTML = info.items.length
+      ? info.items.map(desk.rowHtml).join("")
+      : `<div class="empty">${state.filter === "all" ? "글감이 없습니다.<br>위에서 URL로 하나 추가해 보세요." : "이 상태의 글감이 없습니다."}</div>`;
   }
 
   function claimHtml(c) {
     const check = c.source_check || {};
-    return `<li>${esc(c.text)} <div class="check ${esc(check.status)}">${check.status === "quote_found" ? "근거 구절 찾음" : "원문 확인 필요"} — ${esc(check.reason)}</div></li>`;
+    return `<div class="claim">${esc(c.text)}<div class="check ${esc(check.status)}">${check.status === "quote_found" ? "근거 구절 찾음" : "원문 확인 필요"} — ${esc(check.reason)}</div></div>`;
   }
 
-  async function renderMaterialDetail(id) {
+  function dotsMenuHtml(m) {
+    const restore = ["held", "rejected"].includes(m.status);
+    return (
+      `<button class="mitem" type="button" role="menuitem" data-action="decide" data-value="hold"${m.status === "held" ? " disabled" : ""}>보류</button>` +
+      `<button class="mitem danger" type="button" role="menuitem" data-action="decide" data-value="reject"${m.status === "rejected" ? " disabled" : ""}>앞으로 빼기</button>` +
+      (restore ? `<div class="msep"></div><button class="mitem" type="button" role="menuitem" data-action="decide" data-value="restore">되돌리기</button>` : "")
+    );
+  }
+
+  async function renderDetail() {
+    const id = state.detailId;
     const m = await call("materials.get", { id });
     if (!m) {
-      state.detail = null;
-      return render();
+      state = desk.back(state).state;
+      return renderDesk();
     }
-    const drafts = (await call("drafts.list")).filter((d) => d.material_id === id);
+    const st = desk.statusOf(m);
     const a = m.analysis;
-    let html = `<button class="back" data-action="back">‹ 글감 목록</button><div class="card"><h3>${esc(m.title)}</h3>` +
-      `<div>${badge(m.status)}<span class="meta">${esc(kst(m.added_at || m.created_at))}</span></div>` +
-      (m.url ? `<div class="meta"><a href="${esc(m.url)}">${esc(m.source_title || m.url)}</a></div>` : "") +
-      (m.truncated ? `<div class="meta">원문이 길어 앞 120,000자만 저장했습니다.</div>` : "") +
-      (m.gate && !m.gate.proceed ? `<p class="meta">코드 게이트: ${esc(m.gate.reason)} — 그래도 분석할 수 있습니다.</p>` : "") +
-      `<div class="row"><button class="btn" data-action="analyze">${a ? "다시 분석" : "AI 분석"}</button>` +
-      `<button class="btn ghost" data-action="decide" data-value="hold">보류</button>` +
-      `<button class="btn danger" data-action="decide" data-value="reject">제외</button>` +
-      (["held", "rejected"].includes(m.status) ? `<button class="btn ghost" data-action="decide" data-value="restore">되돌리기</button>` : "") +
-      `</div></div>`;
+    const drafts = data.drafts.filter((r) => r.draft.material_id === id);
+    $("dotsMenu").innerHTML = dotsMenuHtml(m);
+    const prov = [m.url ? desk.hostOf(m.url) : "직접 입력", kst(m.added_at || m.created_at)].filter(Boolean).map(esc).join(" · ");
+    let html =
+      `<h1 class="dtitle">${esc(m.title || "(제목 없음)")}</h1>` +
+      `<p class="dmeta">${prov}</p>` +
+      (m.url && isHttp(m.url) ? `<p class="dmeta"><a href="${esc(m.url)}">${esc(m.source_title || m.url)}</a></p>` : "") +
+      `<div class="flags"><span class="flag ${esc(st.tone)}">${esc(st.ko)}</span></div>` +
+      (m.truncated ? `<div class="warn"><div class="wlab">원문 일부만 저장</div><p class="wtext">원문이 길어 앞 120,000자만 저장했습니다.</p></div>` : "") +
+      (m.gate && !m.gate.proceed ? `<div class="warn"><div class="wlab">코드 게이트 보류</div><p class="wtext">${esc(m.gate.reason)} — 그래도 분석할 수 있습니다.</p></div>` : "");
     if (a) {
-      html += `<div class="card"><h3>요약</h3><div class="body">${esc(a.summary || a.reason)}</div>` +
-        `<div class="meta">판정 ${esc(a.decision)} · ${esc(a.reason)}</div>` +
-        (m.analysis_meta ? `<div class="meta">엔진 gemini-rest · ${esc(m.analysis_meta.model)} · 원문 ${esc(m.analysis_meta.chars)}자 전달</div>` : "") +
-        `</div>`;
+      html +=
+        `<section class="claimblock"><h2>요약</h2><p class="brief-summary">${esc(a.summary || a.reason)}</p>` +
+        `<p class="whisper">판정 ${esc(a.decision)} · ${esc(a.reason)}</p>` +
+        (m.analysis_meta ? `<p class="whisper">엔진 gemini-rest · ${esc(m.analysis_meta.model)} · 원문 ${esc(m.analysis_meta.chars)}자 전달</p>` : "") +
+        `</section>`;
       if (a.facts && a.facts.length) {
-        html += `<div class="card"><h3>원문 재료</h3><ul>` +
-          a.facts.map((f) => `<li>${esc([f.period, f.person, f.event_name, f.figure].filter(Boolean).join(" · "))}${f.quote ? ` — “${esc(f.quote)}”` : ""}</li>`).join("") +
-          `</ul>` + (a.claims && a.claims.length ? `<h3>핵심 주장</h3><ul>${a.claims.map(claimHtml).join("")}</ul>` : "") + `</div>`;
+        html +=
+          `<section class="claimblock"><h2>원문 재료</h2><ul class="facts">` +
+          a.facts.map((f) => `<li>${esc([f.period, f.person, f.event_name, f.figure].filter(Boolean).join(" · "))}${f.quote ? `<div class="fquote">“${esc(f.quote)}”</div>` : ""}</li>`).join("") +
+          `</ul></section>`;
       }
-      if (a.angles && a.angles.length) {
-        html += `<div class="card"><h3>AI 제안 방향</h3>` +
-          a.angles.map((g) => `<div class="angle"><b>${esc(g.title)}</b> <span class="meta">${esc(g.key)}</span><div>${esc(g.gist)}</div>` +
-            `<div class="row"><button class="btn" data-action="draft" data-value="${esc(g.id)}">이 방향으로 초안</button></div></div>`).join("") +
-          (a.counterargument && a.counterargument.text ? `<p><b>반론</b> ${esc(a.counterargument.text)}</p>` : "") +
-          (a.questions && a.questions.length ? `<p><b>질문</b></p><ul>${a.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` : "") +
-          `</div>`;
-      }
+      if (a.claims && a.claims.length) html += `<section class="claimblock"><h2>핵심 주장</h2>${a.claims.map(claimHtml).join("")}</section>`;
     }
-    html += `<div class="card"><label for="note">작가 메모 · 내 방향 (초안에 함께 전달)</label><textarea id="note" placeholder="내 경험, 강조할 관점"></textarea>` +
-      `<div class="row"><button class="btn ghost" data-action="draft" data-value="">내 방향으로 쓰기</button></div></div>`;
+    const angles = (a && a.angles) || [];
+    html +=
+      `<section class="angleblock"><h3 class="ah">${angles.length ? "AI 제안 방향" : "쓸 방향"}</h3><div class="angles">` +
+      angles
+        .map(
+          (g, i) =>
+            `<label class="angle${i === 0 ? " on" : ""}"><input type="radio" name="angle" value="${esc(g.id)}"${i === 0 ? " checked" : ""}>` +
+            `<span class="dot" aria-hidden="true"></span><span class="atext"><strong>${esc(g.title)}</strong><span class="gist">${esc(g.gist)}</span></span>` +
+            `<span class="n">${esc(g.key)}</span></label>`,
+        )
+        .join("") +
+      `<label class="angle${angles.length ? "" : " on"}"><input type="radio" name="angle" value=""${angles.length ? "" : " checked"}>` +
+      `<span class="dot" aria-hidden="true"></span><span class="atext"><strong>＋ 내 방향 쓰기</strong><span class="gist">아래 메모를 방향으로 삼아 씁니다.</span></span></label>` +
+      `</div>` +
+      `<textarea id="note" class="customin" aria-label="작가 메모 · 내 방향" placeholder="작가 메모 · 내 방향 (초안에 함께 전달) — 내 경험, 강조할 관점"></textarea>` +
+      (a && a.counterargument && a.counterargument.text ? `<div class="counter"><b>반론</b> ${esc(a.counterargument.text)}</div>` : "") +
+      (a && a.questions && a.questions.length ? `<ol class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>` : "") +
+      `</section>` +
+      `<div class="ctazone"><button class="bigbtn" type="button" data-action="draft">이 방향으로 초안 쓰기</button>` +
+      `<p class="pcaption">원문 전체와 저장된 작성 설정을 사용합니다.</p></div>` +
+      `<div class="secondary"><button class="linkbtn" type="button" data-action="analyze">${a ? "전체 자료로 다시 분석" : "AI 분석"}</button>` +
+      `<button class="linkbtn" type="button" data-action="decide" data-value="hold">나중에</button></div>`;
     if (drafts.length) {
-      html += `<div class="card"><h3>이 글감의 초안</h3>` + drafts.map((d) => `<div class="item" data-open-draft="${esc(d.draft_id)}">› ${esc(d.angle_label || "초안")} · ${esc(kst(d.updated_at))}</div>`).join("") + `</div>`;
+      html +=
+        `<section class="claimblock"><h2>이 글감의 초안</h2><div class="list">` +
+        drafts.map((r) => `<button class="row" type="button" data-open-draft="${esc(r.draft_id)}"><span class="rowtext"><span class="rowtitle">${esc(r.draft.angle_label || "초안")}</span><span class="meta">${esc(kst(r.draft.updated_at))}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("") +
+        `</div></section>`;
     }
-    html += `<div class="card"><details><summary>원문 전체 (${esc(String(m.body || "").length)}자)</summary><div class="body">${esc(m.body)}</div></details></div>`;
-    view.innerHTML = html;
+    html += `<details class="sourcefold"><summary>원문 전체<span>${esc(String(m.body || "").length)}자</span></summary><div class="sourcebody">${esc(m.body)}</div></details>`;
+    $("detailBody").innerHTML = html;
   }
 
   // ------------------------------------------------------------------ 초안
-  async function renderDrafts() {
-    const rows = await draftStates(await call("drafts.list"));
-    const list = state.draftFilter === "waiting" ? rows.filter((r) => !r.published) : rows;
-    view.innerHTML =
-      `<div class="row"><select id="draft-filter"><option value="all"${state.draftFilter === "all" ? " selected" : ""}>전체</option>` +
-      `<option value="waiting"${state.draftFilter === "waiting" ? " selected" : ""}>발행 대기</option></select></div>` +
-      (list.length ? "" : `<div class="empty">초안이 없습니다. 글감에서 방향을 골라 초안을 만드세요.</div>`) +
-      list
-        .slice(0, state.shown)
-        .map(
-          ({ draft: d, published, changed }) =>
-            `<div class="card item" data-open-draft="${esc(d.draft_id)}"><h3>${esc(d.title)}</h3>` +
-            `<div>${published ? '<span class="badge ok">발행 완료</span>' : changed ? '<span class="badge warn">발행 후 변경</span>' : '<span class="badge">발행 대기</span>'}` +
-            `<span class="meta">${esc(d.angle_label || "-")} · 버전 ${d.revisions.length} · ${esc(kst(d.updated_at))}</span></div></div>`,
-        )
-        .join("") +
-      (list.length > state.shown ? `<div class="row"><button class="btn ghost" data-action="more">더 보기</button></div>` : "");
-  }
-
-  async function renderDraftDetail(id) {
-    const d = await call("drafts.get", { id });
-    if (!d) {
-      state.detail = null;
-      return render();
-    }
+  async function draftBodyHtml(row) {
+    const d = row.draft;
     const s = await wf.settings();
-    const [{ published, changed }] = await draftStates([d]);
     const secrets = await call("secrets.status");
     const problems = core.lintPackText(d.content, s.bannedPhrases);
     const revs = d.revisions.slice().reverse();
-    view.innerHTML =
-      `<button class="back" data-action="back">‹ 초안 목록</button>` +
-      `<div class="card"><h3>${esc(d.title)}</h3><div class="meta">${esc(d.angle_label || "-")} · ${esc(d.draft_id)}</div>` +
-      `<div class="body">${esc(d.content)}</div>` +
+    return (
+      `<div class="drow"><span class="meta">최신 초안 v${revs.length || 1} · ${esc(d.angle_label || "-")}</span>` +
+      `<span class="push"><button class="btn" type="button" data-action="copy">복사</button>` +
+      (d.material_id ? `<button class="btn" type="button" data-open-material="${esc(d.material_id)}">원 글감</button>` : "") +
+      `</span></div>` +
+      `<div class="pubrow"><div class="pubmsg">GitHub Pages 대상 ${esc(s.repo)} · ${esc(s.branch)} · docs/posts/</div>` +
+      (row.published
+        ? `<div class="pubmsg">발행 완료 · <a href="${esc(d.publication.url)}">${esc(d.publication.url)}</a></div>`
+        : (row.changed ? `<div class="pubmsg">이전 발행 이후 내용이 바뀌었습니다: <a href="${esc(d.publication.url)}">이전 글</a></div>` : "") +
+          `<div class="field"><label for="pat">GitHub PAT (이번 발행에만 사용${secrets.pat ? " · 비우면 저장된 PAT" : ""})</label>` +
+          `<input id="pat" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret"></div>` +
+          `<label class="check-line"><input id="remember" type="checkbox"> 발행에 성공하면 이 기기에 PAT 저장</label>` +
+          `<label class="check-line"><input id="confirm-publish" type="checkbox"> 공개 저장소에 글이 올라가는 외부 발행임을 확인했습니다</label>` +
+          `<button class="btn primary" type="button" data-action="publish" disabled>${row.changed ? "변경 내용 GitHub Pages에 발행" : "GitHub Pages에 발행"}</button>`) +
+      `</div>` +
+      `<div class="draft-text">${esc(d.content)}</div>` +
       (problems.length ? `<ul class="problems">${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "") +
-      `<div class="row"><button class="btn ghost" data-action="copy">복사</button>` +
-      (d.material_id ? `<button class="btn ghost" data-open-material="${esc(d.material_id)}">원 글감</button>` : "") + `</div></div>` +
-      `<div class="card"><label for="instruction">다시 쓰기 요청(비우면 현재 설정으로 다시 작성)</label><textarea id="instruction"></textarea>` +
-      `<div class="row"><button class="btn" data-action="revise">다시 쓰기</button></div></div>` +
-      `<div class="card"><h3>버전 (${revs.length})</h3>` +
-      revs.map((r, i) => `<div class="angle"><span class="badge">${esc(r.kind)}</span><span class="meta">${esc(kst(r.created_at))} ${esc(r.note || "")}</span>` +
-        `<details><summary>본문 보기</summary><div class="body">${esc(r.content)}</div></details>` +
-        (i === 0 ? `<div class="meta">현재 버전</div>` : `<div class="row"><button class="btn ghost" data-action="restore" data-value="${esc(r.rev_id)}">이 버전 복원</button></div>`) +
-        `</div>`).join("") + `</div>` +
-      `<div class="card"><h3>GitHub Pages 발행</h3>` +
-      `<div class="meta">대상 ${esc(s.repo)} · ${esc(s.branch)} · docs/posts/</div>` +
-      (published
-        ? `<p><span class="badge ok">발행 완료</span> <a href="${esc(d.publication.url)}">${esc(d.publication.url)}</a></p>`
-        : `${changed ? `<p class="meta">이전 발행 이후 내용이 바뀌었습니다: <a href="${esc(d.publication.url)}">이전 글</a></p>` : ""}` +
-          `<label for="pat">GitHub PAT (이번 발행에만 사용${secrets.pat ? " · 비우면 저장된 PAT" : ""})</label>` +
-          `<input id="pat" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret">` +
-          `<label><input id="remember" type="checkbox"> 발행에 성공하면 이 기기에 PAT 저장</label>` +
-          `<label><input id="confirm-publish" type="checkbox"> 공개 저장소에 글이 올라가는 외부 발행임을 확인했습니다</label>` +
-          `<div class="row"><button class="btn" data-action="publish" disabled>${changed ? "변경 내용 발행" : "발행"}</button></div>`) +
-      `</div>`;
+      `<div class="reviseform" role="group" aria-label="초안 다시 쓰기"><input id="instruction" type="text" autocomplete="off" maxlength="400" aria-label="수정 요청 (선택)" placeholder="수정 요청 (선택) · 예: 도입을 짧게">` +
+      `<button class="btn primary" type="button" data-action="revise">다시 쓰기</button></div>` +
+      `<p class="meta">원문 전체와 저장된 최신 작성 설정을 사용합니다. 요청을 비우면 새로 씁니다.</p>` +
+      `<div class="sect-h">버전 ${revs.length}</div>` +
+      revs
+        .map(
+          (r, i) =>
+            `<details class="tver"><summary>${esc(r.kind)} · ${esc(kst(r.created_at))} ${esc(r.note || "")}${i === 0 ? " · 현재 버전" : ""}</summary>` +
+            `<div class="draft-text">${esc(r.content)}</div>` +
+            (i === 0 ? "" : `<button class="btn" type="button" data-action="restore" data-value="${esc(r.rev_id)}">이 버전 복원</button>`) +
+            `</details>`,
+        )
+        .join("")
+    );
+  }
+
+  async function renderDrafts() {
+    document.querySelectorAll("[data-draft-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.draftFilter === state.draftFilter ? "true" : "false"));
+    const list = data.drafts.filter((r) => state.draftFilter !== "unpublished" || !r.published);
+    const info = desk.paginate(list, state.draftsPage);
+    state.draftsPage = info.page;
+    setPager("drafts", info);
+    if (!info.items.length) {
+      $("draftList").innerHTML = `<div class="empty">${state.draftFilter === "unpublished" ? "발행 대기 중인 초안이 없습니다." : "아직 초안이 없습니다.<br>글감을 열어 방향을 고르고 <b>초안 쓰기</b>를 누르면 여기 쌓입니다."}</div>`;
+      return;
+    }
+    const parts = await Promise.all(
+      info.items.map(async (r) => {
+        const d = r.draft;
+        const open = state.openDraft === d.draft_id;
+        const lab = desk.draftStateLabel(r);
+        return (
+          `<article class="dritem${open ? " open" : ""}" data-draft-card="${esc(d.draft_id)}">` +
+          `<button class="row" type="button" data-dtoggle="${esc(d.draft_id)}" aria-expanded="${open}">` +
+          `<span class="rowtext"><span class="row-meta"><span class="meta"><span class="st-flag ${lab.tone}">${lab.ko}</span></span>` +
+          `<span class="meta row-date">${esc(kst(d.updated_at || d.created_at))}</span></span>` +
+          `<span class="rowtitle">${esc(d.title || "(제목 없음)")}</span></span>` +
+          `<span class="vtag">v${d.revisions.length || 1}</span><span class="chev" aria-hidden="true">›</span></button>` +
+          (open ? `<div class="dbody">${await draftBodyHtml(r)}</div>` : "") +
+          `</article>`
+        );
+      }),
+    );
+    $("draftList").innerHTML = parts.join("");
   }
 
   // ------------------------------------------------------------------ 발행 기록
-  async function renderPublications() {
-    const pubs = await call("publications.list", { query: state.pubQuery, limit: state.shown });
-    view.innerHTML =
-      `<div class="row"><input id="pub-query" type="text" placeholder="제목 검색" value="${esc(state.pubQuery)}"><button class="btn ghost" data-action="pub-search">검색</button></div>` +
-      (pubs.length ? "" : `<div class="empty">발행한 글이 없습니다.</div>`) +
-      pubs.map((p) => `<div class="card"><h3>${esc(p.title)}</h3><div class="meta">${esc(kst(p.published_at))} · ${esc(p.target || "")}</div>` +
-        `<div class="row"><a href="${esc(p.url)}">${esc(p.url)}</a></div>` +
-        (p.draft_id ? `<div class="row"><button class="btn ghost" data-open-draft="${esc(p.draft_id)}">원래 초안</button></div>` : "") + `</div>`).join("") +
-      (pubs.length >= state.shown ? `<div class="row"><button class="btn ghost" data-action="more">더 보기</button></div>` : "");
+  async function renderLedger() {
+    const box = $("ledgerList");
+    $("pub-query").value = state.pubQuery;
+    const pubs = state.pubQuery ? await call("publications.list", { query: state.pubQuery, limit: 1000 }) : data.pubs;
+    const info = desk.paginate(pubs, state.pubPage);
+    state.pubPage = info.page;
+    box.innerHTML =
+      `<p class="meta">${info.total}개 · ${info.page} / ${info.pages}페이지</p>` +
+      (info.items
+        .map(
+          (p) =>
+            `<div class="lentry"><span class="lid">${esc(kst(p.published_at))}</span><strong>${esc(p.title)}</strong>` +
+            `<p>${esc(p.target || "")}</p><div class="btnrow">` +
+            (isHttp(p.url) ? `<a class="btn" href="${esc(p.url)}">발행한 글 보기</a>` : "") +
+            (p.draft_id ? `<button class="btn" type="button" data-open-draft="${esc(p.draft_id)}">초안 열기</button>` : "") +
+            `</div></div>`,
+        )
+        .join("") || `<div class="empty">${state.pubQuery ? "검색 결과가 없습니다." : "아직 이 앱에서 발행한 글이 없습니다."}</div>`) +
+      `<div class="btnrow"><button class="btn" type="button" data-list-page="pub" data-page="${info.page - 1}"${info.page <= 1 ? " disabled" : ""}>이전</button>` +
+      `<button class="btn" type="button" data-list-page="pub" data-page="${info.page + 1}"${info.page >= info.pages ? " disabled" : ""}>다음</button></div>`;
   }
 
   // ------------------------------------------------------------------ 설정
@@ -250,149 +298,139 @@
     const s = await wf.settings();
     const secrets = await call("secrets.status");
     const styleBoxes = Object.entries(core.ANGLE_STYLES)
-      .map(([k, label]) => `<label><input type="checkbox" class="style" value="${esc(k)}"${s.angleStyles.includes(k) ? " checked" : ""}> ${esc(label)} <span class="meta">${esc(k)}</span></label>`)
+      .map(([k, label]) => `<label class="chipcheck"><input type="checkbox" class="style" value="${esc(k)}"${s.angleStyles.includes(k) ? " checked" : ""}> ${esc(label)}</label>`)
       .join("");
-    view.innerHTML =
-      `<div class="card"><h3>Gemini 키</h3><div class="meta">${secrets.gemini ? "저장됨 — 값은 다시 보여 주지 않습니다" : "저장된 키 없음"}</div>` +
-      `<input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="AIza…">` +
-      `<div class="row"><button class="btn" data-action="secret-save" data-value="gemini">저장</button><button class="btn danger" data-action="secret-clear" data-value="gemini">지우기</button></div></div>` +
-      `<div class="card"><h3>GitHub PAT</h3><div class="meta">${secrets.pat ? "저장됨" : "저장 안 함 — 발행할 때마다 입력"}</div>` +
-      `<input id="pat-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="github_pat_…">` +
-      `<div class="row"><button class="btn" data-action="secret-save" data-value="pat">저장</button><button class="btn danger" data-action="secret-clear" data-value="pat">지우기</button></div></div>` +
-      `<div class="card"><h3>편집 설정</h3>` +
-      `<label for="s-audience">독자층</label><input id="s-audience" type="text" value="${esc(s.audience)}">` +
-      `<label for="s-tone">톤</label><input id="s-tone" type="text" value="${esc(s.tone)}">` +
-      `<label for="s-banned">금지 구문(쉼표로 구분)</label><input id="s-banned" type="text" value="${esc(s.bannedPhrases.join(", "))}">` +
-      `<label><input id="s-evidence" type="checkbox"${s.requireEvidence ? " checked" : ""}> 실명·시기·수치 실증 요구(끄면 정성적 자료도 통과)</label>` +
-      `<label>각도 스타일(체크한 순서대로 1·2·3)</label>${styleBoxes}` +
-      `<label for="s-directive">전체 지침</label><textarea id="s-directive">${esc(s.directive)}</textarea></div>` +
-      `<div class="card"><h3>발행 대상</h3>` +
-      `<label for="s-repo">저장소(owner/repository)</label><input id="s-repo" type="text" value="${esc(s.repo)}" autocapitalize="off">` +
-      `<label for="s-branch">브랜치</label><input id="s-branch" type="text" value="${esc(s.branch)}" autocapitalize="off">` +
-      `<label for="s-pages">Pages 기본 주소</label><input id="s-pages" type="url" value="${esc(s.pagesBase)}">` +
-      `<div class="row"><button class="btn" data-action="settings-save">설정 저장</button></div></div>` +
-      `<div class="card"><h3>백업</h3><div class="meta">글감·초안·버전·발행 기록·설정을 JSON 으로 내보냅니다. 키·PAT 는 포함하지 않습니다.</div>` +
-      `<div class="row"><button class="btn ghost" data-action="export">JSON 내보내기</button></div><textarea id="export-box" hidden readonly></textarea></div>`;
+    const keyline = (on, yes, no) => `<div class="keyline"><span class="${on ? "k-ok" : "k-warn"}">${on ? yes : no}</span></div>`;
+    $("settingsBody").innerHTML =
+      `<div class="sect"><h2>Gemini 키</h2><p class="note">키는 이 앱 전용 저장소에 보관됩니다. 화면·백업·기록에 다시 보여 주지 않지만, 기기 자체가 침해되면 읽힐 수 있습니다.</p>` +
+      `<div class="field"><label for="gemini-key">Gemini API 키</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="새 키를 붙여 넣기"></div>` +
+      keyline(secrets.gemini, "저장됨 — 값은 다시 보여 주지 않습니다", "저장된 키 없음") +
+      `<div class="btnrow"><button class="btn primary" type="button" data-action="secret-save" data-value="gemini">이 기기에 저장</button><button class="btn" type="button" data-action="secret-clear" data-value="gemini">지우기</button></div></div>` +
+      `<div class="sect"><h2>편집 설정</h2><p class="note">자료를 고를 때와 초안을 쓸 때 적용할 기준입니다.</p>` +
+      `<div class="field"><label for="s-audience">독자층</label><input id="s-audience" type="text" value="${esc(s.audience)}"></div>` +
+      `<div class="field"><label for="s-tone">톤</label><input id="s-tone" type="text" value="${esc(s.tone)}"></div>` +
+      `<div class="field"><label for="s-banned">금지 구문 (쉼표로 구분)</label><input id="s-banned" type="text" value="${esc(s.bannedPhrases.join(", "))}"></div>` +
+      `<label class="check-line"><input id="s-evidence" type="checkbox"${s.requireEvidence ? " checked" : ""}> 실명·시기·수치 실증 요구(끄면 정성적 자료도 통과)</label>` +
+      `<p class="note">방향 스타일(체크한 순서대로 1·2·3)</p><div class="chips">${styleBoxes}</div>` +
+      `<div class="field"><label for="s-directive">전체 지침</label><textarea id="s-directive">${esc(s.directive)}</textarea></div></div>` +
+      `<div class="sect"><h2>GitHub 발행</h2><p class="note">초안함의 <b>GitHub Pages에 발행</b> 버튼은 여기 저장한 PAT(또는 발행할 때 입력한 PAT)로 GitHub에 커밋합니다. PAT은 이 앱 전용 저장소에 보관하며 기기 자체가 침해되면 읽힐 수 있습니다.</p>` +
+      `<div class="field"><label for="pat-key">GitHub PAT (repo contents 쓰기)</label><input id="pat-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="새 PAT를 붙여 넣기"></div>` +
+      keyline(secrets.pat, "저장됨", "저장 안 함 — 발행할 때마다 입력") +
+      `<div class="btnrow"><button class="btn primary" type="button" data-action="secret-save" data-value="pat">이 기기에 저장</button><button class="btn" type="button" data-action="secret-clear" data-value="pat">지우기</button></div>` +
+      `<div class="field"><label for="s-repo">저장소 (owner/repository)</label><input id="s-repo" type="text" value="${esc(s.repo)}" autocapitalize="off"></div>` +
+      `<div class="field"><label for="s-branch">브랜치</label><input id="s-branch" type="text" value="${esc(s.branch)}" autocapitalize="off"></div>` +
+      `<div class="field"><label for="s-pages">Pages 기본 주소</label><input id="s-pages" type="url" value="${esc(s.pagesBase)}"></div>` +
+      `<div class="btnrow"><button class="btn primary" type="button" data-action="settings-save">설정 저장</button></div></div>` +
+      `<div class="sect"><h2>백업</h2><p class="note">글감·초안·버전·발행 기록·설정을 JSON으로 내보냅니다. 키·PAT는 포함하지 않습니다.</p>` +
+      `<div class="btnrow"><button class="btn" type="button" data-action="export">JSON 내보내기</button></div><textarea id="export-box" class="export-box" hidden readonly></textarea></div>`;
   }
 
   // ------------------------------------------------------------------ 라우팅
+  async function renderDesk() {
+    $("view-desk").hidden = state.view !== "desk";
+    $("view-detail").hidden = state.view !== "detail";
+    $("view-settings").hidden = state.view !== "settings";
+    renderSummary();
+    renderTabs();
+    if (state.view === "detail") return renderDetail();
+    if (state.view === "settings") return renderSettings();
+    if (state.tab === "inbox") renderInbox();
+    else if (state.tab === "drafts") await renderDrafts();
+    else await renderLedger();
+  }
+
   async function render() {
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
+    closeMenus();
     try {
-      if (state.detail && state.detail.kind === "material") await renderMaterialDetail(state.detail.id);
-      else if (state.detail && state.detail.kind === "draft") await renderDraftDetail(state.detail.id);
-      else if (state.tab === "materials") await renderMaterials();
-      else if (state.tab === "drafts") await renderDrafts();
-      else if (state.tab === "publications") await renderPublications();
-      else await renderSettings();
-      await renderStats();
+      await load();
+      await renderDesk();
     } catch (e) {
-      view.innerHTML = `<div class="card">화면을 불러오지 못했습니다: ${esc(e.message || e)}</div>`;
+      toast("화면을 불러오지 못했습니다: " + (e.message || e), true);
     }
   }
 
-  function go(tab, filter) {
-    state.tab = tab;
-    state.detail = null;
-    state.shown = PAGE;
-    if (tab === "materials" && filter) state.filter = filter;
-    if (tab === "drafts" && filter) state.draftFilter = filter;
+  function go(action, keepScroll) {
+    const prevView = state.view;
+    state = desk.navigate(state, action);
     render();
-    window.scrollTo(0, 0);
+    if (!keepScroll || prevView !== state.view) window.scrollTo(0, 0);
   }
 
-  function open(kind, id) {
-    state.detail = { kind, id };
-    state.tab = kind === "material" ? "materials" : "drafts";
-    render();
-    window.scrollTo(0, 0);
-  }
-
-  const value = (id) => (document.getElementById(id) || {}).value || "";
+  const value = (id) => ($(id) || {}).value || "";
 
   const actions = {
-    "toggle-add": () => {
-      state.addOpen = !state.addOpen;
-      document.getElementById("add-box").hidden = !state.addOpen;
-      document.querySelector('[data-action="toggle-add"]').textContent = state.addOpen ? "－ 접기" : "＋ 글감 추가";
-    },
     add: async () => {
       const out = await wf.addMaterial({ url: value("add-url"), title: value("add-title"), text: value("add-text") });
+      ["add-url", "add-title", "add-text"].forEach((id) => ($(id).value = ""));
       if (out.duplicate) {
         toast("이미 저장한 글감입니다 — 해당 글감을 엽니다");
-        return open("material", out.duplicate.id);
+        await load();
+        return go({ type: "openMaterial", id: out.duplicate.id, materials: data.materials });
       }
       toast(out.material.status === "filtered" ? `저장했지만 게이트 보류: ${out.material.gate.reason}` : "글감을 추가했습니다");
-      open("material", out.material.id);
-    },
-    more: () => {
-      state.shown += PAGE;
-      render();
+      await load();
+      go({ type: "openMaterial", id: out.material.id, materials: data.materials });
     },
     back: () => window.CCAApp.back(),
     analyze: async () => {
       toast("원문 전체를 Gemini 로 분석하는 중…");
-      await wf.analyze(state.detail.id);
+      await wf.analyze(state.detailId);
       toast("분석을 저장했습니다");
-      render();
+      await render();
     },
     decide: async (btn) => {
       const action = btn.dataset.value;
       let reason = "";
-      if (action === "reject") {
-        reason = window.prompt("제외 이유(선택)") || "";
-      }
-      await wf.decide(state.detail.id, action, reason);
-      render();
+      if (action === "reject") reason = window.prompt("제외 이유(선택)") || "";
+      await wf.decide(state.detailId, action, reason);
+      await render();
     },
-    draft: async (btn) => {
+    draft: async () => {
+      const picked = document.querySelector('input[name="angle"]:checked');
+      const angleId = picked && picked.value ? Number(picked.value) : null;
       toast("초안을 쓰는 중…");
-      const angleId = btn.dataset.value ? Number(btn.dataset.value) : null;
-      const draft = await wf.createDraft(state.detail.id, { angleId, note: value("note") });
+      const draft = await wf.createDraft(state.detailId, { angleId, note: value("note") });
       if (draft.lint_problems.length) toast("초안 저장 · 검사 메모: " + draft.lint_problems.join(" / "));
-      open("draft", draft.draft_id);
+      await load();
+      go({ type: "openDraft", id: draft.draft_id, drafts: data.drafts });
     },
     revise: async () => {
       toast("새 버전을 쓰는 중…");
-      await wf.revise(state.detail.id, value("instruction"));
+      await wf.revise(state.openDraft, value("instruction"));
       toast("새 버전을 저장했습니다");
-      render();
+      await render();
     },
     restore: async (btn) => {
-      await wf.restore(state.detail.id, btn.dataset.value);
+      await wf.restore(state.openDraft, btn.dataset.value);
       toast("선택한 버전을 새 버전으로 복원했습니다");
-      render();
+      await render();
     },
     copy: async () => {
-      const d = await call("drafts.get", { id: state.detail.id });
+      const d = await call("drafts.get", { id: state.openDraft });
       copyText(d.content);
     },
     publish: async () => {
-      if (!document.getElementById("confirm-publish").checked) return toast("외부 발행 확인란을 먼저 체크해 주세요", true);
+      if (!$("confirm-publish").checked) return toast("외부 발행 확인란을 먼저 체크해 주세요", true);
       toast("GitHub 에 올리는 중…");
-      const res = await wf.publish(state.detail.id, { pat: value("pat"), remember: document.getElementById("remember").checked });
+      const res = await wf.publish(state.openDraft, { pat: value("pat"), remember: $("remember").checked });
       toast(res.alreadyPublished ? "이미 발행한 버전입니다" : "발행했습니다 · " + res.url);
-      render();
+      await render();
     },
-    "pub-search": () => {
-      state.pubQuery = value("pub-query");
-      state.shown = PAGE;
-      render();
-    },
+    "pub-search": () => go({ type: "pubSearch", query: value("pub-query") }, true),
     "secret-save": async (btn) => {
       const name = btn.dataset.value;
-      const input = document.getElementById(name === "gemini" ? "gemini-key" : "pat-key");
+      const input = $(name === "gemini" ? "gemini-key" : "pat-key");
       if (!input.value.trim()) return toast("빈 값은 저장하지 않습니다. 지우려면 지우기를 누르세요", true);
       await call("secrets.set", { name, value: input.value });
       input.value = "";
       toast("저장했습니다");
-      render();
+      await render();
     },
     "secret-clear": async (btn) => {
       if (!window.confirm("저장된 값을 지울까요?")) return;
       await call("secrets.clear", { name: btn.dataset.value });
       toast("지웠습니다");
-      render();
+      await render();
     },
     "settings-save": async () => {
       const styles = [...document.querySelectorAll("input.style:checked")].map((el) => el.value);
@@ -400,7 +438,7 @@
         audience: value("s-audience").trim(),
         tone: value("s-tone").trim(),
         bannedPhrases: value("s-banned").split(",").map((x) => x.trim()).filter(Boolean),
-        requireEvidence: document.getElementById("s-evidence").checked,
+        requireEvidence: $("s-evidence").checked,
         angleStyles: styles.length ? styles : core.defaultSettings().angleStyles,
         directive: value("s-directive").trim(),
         repo: value("s-repo"),
@@ -408,10 +446,10 @@
         pagesBase: value("s-pages").trim(),
       });
       toast("설정을 저장했습니다");
-      render();
+      await render();
     },
     export: async () => {
-      const box = document.getElementById("export-box");
+      const box = $("export-box");
       box.value = await call("backup.export");
       box.hidden = false;
       copyText(box.value);
@@ -419,32 +457,54 @@
   };
 
   document.addEventListener("click", (ev) => {
-    const tab = ev.target.closest("#tabs button");
-    if (tab) return go(tab.dataset.tab);
-    const stat = ev.target.closest("[data-go]");
-    if (stat) return go(stat.dataset.go, stat.dataset.filter);
-    const action = ev.target.closest("[data-action]");
-    if (action) {
-      ev.preventDefault();
-      const fn = actions[action.dataset.action];
-      if (fn) busy(action.closest(".card") || action, () => fn(action));
+    const t = ev.target;
+    const hit = (sel) => t.closest(sel);
+    let el;
+    if (!hit("#filterMenu, #filterBtn, #dotsMenu, #dotsBtn")) closeMenus();
+    if ((el = hit("#filterBtn"))) return toggleMenu("filterMenu", "filterBtn");
+    if ((el = hit("#dotsBtn"))) return toggleMenu("dotsMenu", "dotsBtn");
+    if ((el = hit(".tab"))) return go({ type: "tab", tab: el.dataset.tab });
+    if ((el = hit("[data-stat]"))) return go({ type: "stat", stat: el.dataset.stat });
+    if ((el = hit("#settingsBtn"))) return go({ type: "settings" });
+    if ((el = hit("[data-filter]"))) return go({ type: "filter", value: el.dataset.filter }, true);
+    if ((el = hit("[data-draft-filter]"))) return go({ type: "draftFilter", value: el.dataset.draftFilter }, true);
+    if ((el = hit("[data-list-page]"))) {
+      if (el.disabled) return;
+      state = desk.navigate(state, { type: "page", list: el.dataset.listPage, page: el.dataset.page });
+      renderDesk().then(() => {
+        const pager = $(el.dataset.listPage + "Pager");
+        if (pager) pager.scrollIntoView({ block: "start" });
+      });
       return;
     }
-    const m = ev.target.closest("[data-open-material]");
-    if (m) return open("material", m.dataset.openMaterial);
-    const d = ev.target.closest("[data-open-draft]");
-    if (d) return open("draft", d.dataset.openDraft);
+    if ((el = hit("#quickToggle"))) {
+      const form = $("quickForm");
+      form.hidden = !form.hidden;
+      el.setAttribute("aria-expanded", form.hidden ? "false" : "true");
+      el.textContent = form.hidden ? "＋ 글감 추가" : "닫기";
+      if (!form.hidden) $("add-url").focus();
+      return;
+    }
+    if ((el = hit("#pasteToggle"))) {
+      const box = $("add-text");
+      box.hidden = !box.hidden;
+      el.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+      return;
+    }
+    if ((el = hit("[data-action]"))) {
+      ev.preventDefault();
+      const fn = actions[el.dataset.action];
+      if (fn) busy(el.closest(".dbody, .sect, .quick, #detailBody") || el, () => fn(el));
+      return;
+    }
+    if ((el = hit("[data-dtoggle]"))) return go({ type: "toggleDraft", id: el.dataset.dtoggle }, true);
+    if ((el = hit("[data-open-material]"))) return go({ type: "openMaterial", id: el.dataset.openMaterial, materials: data.materials });
+    if ((el = hit("[data-open-draft]"))) return go({ type: "openDraft", id: el.dataset.openDraft, drafts: data.drafts });
   });
 
   document.addEventListener("change", (ev) => {
-    if (ev.target.id === "filter") {
-      state.filter = ev.target.value;
-      state.shown = PAGE;
-      render();
-    } else if (ev.target.id === "draft-filter") {
-      state.draftFilter = ev.target.value;
-      state.shown = PAGE;
-      render();
+    if (ev.target.name === "angle") {
+      document.querySelectorAll(".angle").forEach((l) => l.classList.toggle("on", !!l.querySelector('input[name="angle"]:checked')));
     } else if (ev.target.id === "confirm-publish") {
       const btn = document.querySelector('[data-action="publish"]');
       if (btn) btn.disabled = !ev.target.checked;
@@ -454,23 +514,22 @@
   document.addEventListener("keydown", (ev) => {
     // 한 줄 입력의 Enter 는 실행, 한글 조합 중 Enter 는 무시(데스크톱 미니앱과 같은 규칙).
     if (ev.key !== "Enter" || ev.isComposing || ev.target.tagName !== "INPUT") return;
-    if (ev.target.id === "add-url" || ev.target.id === "add-title") {
-      ev.preventDefault();
-      document.querySelector('[data-action="add"]').click();
-    } else if (ev.target.id === "pub-query") {
-      ev.preventDefault();
-      actions["pub-search"]();
-    }
+    const id = ev.target.id;
+    const target = id === "add-url" || id === "add-title" ? '[data-action="add"]' : id === "pub-query" ? '[data-action="pub-search"]' : id === "instruction" ? '[data-action="revise"]' : null;
+    if (!target) return;
+    ev.preventDefault();
+    document.querySelector(target).click();
   });
 
   window.CCAApp = {
     back() {
-      if (state.detail) {
-        state.detail = null;
-        render();
-        return true;
-      }
-      return false;
+      closeMenus();
+      const r = desk.back(state);
+      if (!r.handled) return false;
+      state = r.state;
+      render();
+      window.scrollTo(0, 0);
+      return true;
     },
   };
 
