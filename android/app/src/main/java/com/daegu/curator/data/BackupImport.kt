@@ -102,9 +102,11 @@ object BackupImport {
 
         val fingerprints = unique(publications.map { p ->
             val fingerprint = p.opt("fingerprint").let { it as? String ?: "" }.ifEmpty { bad("발행 기록 fingerprint") }
-            for (key in listOf("draft_id", "title", "published_at")) {
+            // 예전 저장본은 발행 시각이 DB 열에만 있고 JSON 안에는 없을 수 있다.
+            for (key in listOf("draft_id", "title")) {
                 if (p.opt(key) !is String) bad("발행 기록 $fingerprint $key")
             }
+            if (p.has("published_at") && p.opt("published_at") !is String) bad("발행 기록 $fingerprint published_at")
             fingerprint
         }, "발행 기록")
         val newPublications = publications.filterIndexed { i, p -> keep("발행 기록 ${fingerprints[i]}", p, have.publications[fingerprints[i]], ::sameJson) }

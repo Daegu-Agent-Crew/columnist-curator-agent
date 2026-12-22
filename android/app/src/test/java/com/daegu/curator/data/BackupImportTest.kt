@@ -60,6 +60,13 @@ class BackupImportTest {
     }
 
     @Test
+    fun legacyPublicationWithoutJsonTimestampStillImports() {
+        val legacy = backup()
+        legacy.getJSONArray("publications").getJSONObject(0).remove("published_at")
+        assertEquals(1, BackupImport.plan(legacy, empty).publications.size)
+    }
+
+    @Test
     fun anyConflictWithExistingDataRejectsTheWholeImport() {
         val current = JSONObject(empty.toString()).put("materials", JSONArray().put(material("M-1", "기기에서 고친 제목")))
         rejects("글감 M-1") { BackupImport.plan(backup(), current) }
