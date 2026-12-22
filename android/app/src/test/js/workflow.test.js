@@ -81,6 +81,13 @@ test("adding a URL fetches the page, runs the gate and stores the material", asy
   assert.deepEqual(native.calls.map((c) => c.method), ["settings.get", "materials.list", "fetch.url", "materials.save"]);
 });
 
+test("pasted text cannot attach a script URL to a material link", async () => {
+  const native = fakeNative();
+  const wf = createWorkflow({ call: native.call, core });
+  await assert.rejects(wf.addMaterial({ url: "javascript:alert(1)", text: ARTICLE }), /http\/https/);
+  assert.equal(native.db.materials.length, 0);
+});
+
 test("adding the same URL again returns the existing material without saving", async () => {
   const native = fakeNative();
   const wf = createWorkflow({ call: native.call, core });

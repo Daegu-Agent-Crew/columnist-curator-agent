@@ -85,5 +85,5 @@ Gradle 래퍼 바이너리는 커밋하지 않았습니다. 로컬에서 필요�
 
 ## 검증 상태
 
-- 2026-12-22 로컬에서 `node --test app/src/test/js/*.test.js` **55건 통과**. [Android CI](https://github.com/Daegu-Agent-Crew/columnist-curator-agent/actions/runs/50986149529)에서 Kotlin 단위 테스트·디버그 APK 빌드·아티팩트 업로드가 통과했습니다. 기기 실행은 에뮬레이터 스모크 검증을 추가했으며 결과를 별도로 확인해야 합니다. 실기기 화면 확인도 아직입니다.
+- 2026-12-22 로컬에서 `node --test app/src/test/js/*.test.js` **56건 통과**. [Android CI](https://github.com/Daegu-Agent-Crew/columnist-curator-agent/actions/runs/50987905078)에서 Kotlin 단위 테스트·디버그 APK 빌드·에뮬레이터 설치 및 동적 ‘글감 추가’ 화면 확인이 통과했습니다. [에뮬레이터 캡처](images/android-mvp-smoke.png)를 확인할 수 있습니다. 실기기와 실제 Gemini·GitHub 호출은 아직 미검증입니다.
 - 실제 Gemini·GitHub 호출은 테스트하지 않습니다(가짜 전송만 사용).

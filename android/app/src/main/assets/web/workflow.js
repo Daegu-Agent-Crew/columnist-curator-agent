@@ -47,6 +47,13 @@
       const text = String(input.text || "").trim();
       const title = String(input.title || "").trim();
       if (!url && !text) throw new Error("URL 또는 본문을 입력해 주세요");
+      if (url) {
+        let parsed;
+        try { parsed = new URL(url); } catch { throw new Error("올바른 http/https URL을 입력해 주세요"); }
+        if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) {
+          throw new Error("올바른 http/https URL을 입력해 주세요");
+        }
+      }
       const s = await settings();
       const existing = (await call("materials.list")) || [];
       if (url) {
