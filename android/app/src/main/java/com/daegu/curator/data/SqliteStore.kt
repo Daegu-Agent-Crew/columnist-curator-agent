@@ -30,25 +30,64 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     // ---------------------------------------------------------------- 글감
-    fun saveMaterial(material: JSONObject): JSONObject {
+    /**
+     * [expectUpdatedAt] 를 주면 저장된 글감의 updated_at 이 같을 때만 저장한다(작성·분석·보강 중 바뀐 자료를 덮지 않게).
+     * updated_at 은 저장할 때마다 반드시 바뀐다.
+     */
+    fun saveMaterial(material: JSONObject, expectUpdatedAt: String? = null): JSONObject {
         val db = writableDatabase
-        val now = now()
         val doc = JSONObject(material.toString())
         val id = doc.optString("id").ifEmpty { newId("M") }
-        val existing = getMaterial(id)
-        doc.put("id", id).put("created_at", existing?.optString("created_at") ?: now).put("updated_at", now)
-        val values = ContentValues().apply {
-            put("json", doc.toString())
-            put("updated_at", now)
-        }
-        if (existing != null) {
-            db.update("materials", values, "id = ?", arrayOf(id))
-        } else {
-            values.put("id", id)
-            values.put("created_at", doc.getString("created_at"))
-            db.insertOrThrow("materials", null, values)
+        db.transaction {
+            val existing = getMaterial(id)
+            if (!expectUpdatedAt.isNullOrEmpty() && existing != null && existing.optString("updated_at") != expectUpdatedAt) {
+                throw UserFacingException("자료 상태가 바뀌었습니다. 다시 열어 주세요.")
+            }
+            val now = nowAfter(existing?.optString("updated_at"))
+            doc.put("id", id).put("created_at", existing?.optString("created_at") ?: now).put("updated_at", now)
+            val values = ContentValues().apply {
+                put("json", doc.toString())
+                put("updated_at", now)
+            }
+            if (existing != null) {
+                update("materials", values, "id = ?", arrayOf(id))
+            } else {
+                values.put("id", id)
+                values.put("created_at", doc.getString("created_at"))
+                insertOrThrow("materials", null, values)
+            }
         }
         return doc
+    }
+
+    // ---------------------------------------------------------------- 보조 문서(대화·실행 기록·수집 기록)
+    /** 글감별 보강 대화(enrichment:), 분석 실행 기록(run:), 수집 기록(collect:) 만 허용한다. 비밀은 여기 두지 않는다. */
+    fun getDoc(key: String): JSONObject? {
+        checkDocKey(key)
+        return kvGet(readableDatabase, DOC_PREFIX + key)?.let { JSONObject(it) }
+    }
+
+    /** [expectVersion] 이 현재 버전과 다르면 거절한다. 저장할 때 version 을 1 올린다. */
+    fun putDoc(key: String, doc: JSONObject, expectVersion: Int?): JSONObject {
+        checkDocKey(key)
+        val out = JSONObject(doc.toString())
+        writableDatabase.transaction {
+            val current = kvGet(this, DOC_PREFIX + key)?.let { JSONObject(it).optInt("version", 0) } ?: 0
+            if (expectVersion != null && expectVersion != current) throw UserFacingException("자료 상태가 바뀌었습니다. 다시 열어 주세요.")
+            out.put("version", current + 1)
+            kvPut(this, DOC_PREFIX + key, out.toString(), replace = true)
+        }
+        return out
+    }
+
+    private fun checkDocKey(key: String) {
+        if (!DOC_KEY_RE.matches(key)) throw UserFacingException("저장할 수 없는 문서입니다")
+    }
+
+    private fun allDocs(): JSONObject = JSONObject().also { out ->
+        readableDatabase.rawQuery("SELECT key, value FROM kv WHERE key LIKE ?", arrayOf("$DOC_PREFIX%")).use { c ->
+            while (c.moveToNext()) out.put(c.getString(0).removePrefix(DOC_PREFIX), JSONObject(c.getString(1)))
+        }
     }
 
     fun getMaterial(id: String): JSONObject? =
@@ -63,7 +102,7 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
 
     // ---------------------------------------------------------------- 초안·버전
     /** [references]는 원문 그대로의 출처·짧은 인용으로, 생성 본문과 따로 버전별로 보관한다(mini_app draft_context). */
-    fun createDraft(materialId: String, title: String, angleLabel: String, content: String, note: String, references: JSONObject? = null): JSONObject {
+    fun createDraft(materialId: String, title: String, angleLabel: String, content: String, note: String, references: JSONObject? = null, meta: JSONObject? = null): JSONObject {
         val id = newId("D")
         val now = now()
         writableDatabase.transaction {
@@ -73,6 +112,7 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
             })
             val revId = insertRevision(this, id, "draft", content, note, now)
             if (references != null) putReferences(this, revId, references, replace = true)
+            if (meta != null) kvPut(this, META_PREFIX + revId, meta.toString(), replace = true)
         }
         return getDraft(id)!!
     }
@@ -81,13 +121,22 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
      * 기존 버전을 고치지 않고 새 버전을 덧붙인다. 복원도 새 버전(kind=restore)으로 남는다.
      * [freezeLatest]면 참조가 없던 직전 버전을 같은 참조로 고정한다(다시 쓰기 전 원문 기준 보존).
      */
-    fun addRevision(draftId: String, kind: String, content: String, note: String, references: JSONObject? = null, freezeLatest: Boolean = false): JSONObject {
+    fun addRevision(
+        draftId: String, kind: String, content: String, note: String, references: JSONObject? = null, freezeLatest: Boolean = false,
+        meta: JSONObject? = null, expectRevisionId: String? = null,
+    ): JSONObject {
         if (getDraft(draftId) == null) throw UserFacingException("초안 $draftId 를 찾지 못했습니다")
         val now = now()
         writableDatabase.transaction {
-            if (freezeLatest && references != null) latestRevisionId(this, draftId)?.let { putReferences(this, it, references, replace = false) }
+            val latest = latestRevisionId(this, draftId)
+            // 작성하는 동안 다른 버전이 생겼으면 새 버전을 덧붙이지 않는다(원본 stale_draft).
+            if (!expectRevisionId.isNullOrEmpty() && latest != expectRevisionId) {
+                throw UserFacingException("작성 중 초안이나 원자료가 바뀌었습니다. 새로고침 후 다시 써 주세요.")
+            }
+            if (freezeLatest && references != null) latest?.let { putReferences(this, it, references, replace = false) }
             val revId = insertRevision(this, draftId, kind, content, note, now)
             if (references != null) putReferences(this, revId, references, replace = true)
+            if (meta != null) kvPut(this, META_PREFIX + revId, meta.toString(), replace = true)
             update("drafts", ContentValues().apply { put("updated_at", now) }, "id = ?", arrayOf(draftId))
         }
         return getDraft(draftId)!!
@@ -123,6 +172,7 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
             while (r.moveToNext()) {
                 val rev = JSONObject().put("rev_id", r.getString(0)).put("kind", r.getString(1)).put("content", r.getString(2)).put("note", r.getString(3)).put("created_at", r.getString(4))
                 kvGet(readableDatabase, CONTEXT_PREFIX + r.getString(0))?.let { rev.put("references", JSONObject(it).getJSONObject("references")) }
+                kvGet(readableDatabase, META_PREFIX + r.getString(0))?.let { rev.put("meta", JSONObject(it)) }
                 revisions.put(rev)
             }
         }
@@ -218,6 +268,7 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
         .put("drafts", JSONArray(listDrafts()))
         .put("publications", JSONArray(listPublications("", 10_000)))
         .put("settings", getSettings())
+        .put("docs", allDocs())
 
     private inline fun SQLiteDatabase.transaction(block: SQLiteDatabase.() -> Unit) {
         beginTransaction()
@@ -233,7 +284,17 @@ class SqliteStore(context: Context, dbName: String? = "curator.db") :
         private val SECRET_KEY_RE = Regex("(?i)(key|token|secret|password|pat$)")
         private const val CONTEXT_PREFIX = "draft_context:"
         private const val DISPLAY_PREFIX = "draft_display:"
+        private const val META_PREFIX = "revision_meta:"
+        private const val DOC_PREFIX = "doc:"
+        private val DOC_KEY_RE = Regex("^(enrichment|run|collect):[A-Za-z0-9_.:-]{1,100}$")
         private fun now() = OffsetDateTime.now().toString()
+
+        /** 직전 값보다 반드시 뒤인 시각(같은 밀리초 안에 두 번 저장해도 충돌 검사가 동작하게). */
+        internal fun nowAfter(previous: String?): String {
+            val now = OffsetDateTime.now()
+            val prev = previous?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() } ?: return now.toString()
+            return (if (now.isAfter(prev)) now else prev.plusNanos(1_000_000)).toString()
+        }
         private fun newId(prefix: String) = "$prefix-" + UUID.randomUUID().toString().replace("-", "").take(12)
     }
 }

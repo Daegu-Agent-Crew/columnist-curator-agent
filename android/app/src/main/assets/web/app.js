@@ -4,6 +4,8 @@
   "use strict";
   const core = window.CCACore;
   const desk = window.CCADesk;
+  const panels = window.CCAPanels;
+  const rubric = window.CCARubric;
   const call = window.CCABridge.call;
   const wf = window.CCAWorkflow.createWorkflow({ call, core });
   const esc = core.escapeHtml;
@@ -11,6 +13,8 @@
   let state = desk.initialState();
   let data = { materials: [], drafts: [], pubs: [] };
   let displaySaving = false; // 출처·인용 토글 저장 중에는 복사·발행·다른 토글을 막는다(원본 S.displaySaving).
+  // 화면을 다시 그려도 입력·펼침 상태를 잃지 않게 글감별로 보관한다(원본 enrichInputs·enrichOpen).
+  const ui = { enrichOpen: {}, enrichInputs: {}, enrichState: {}, enrichMsg: {}, enrichBusy: {}, notes: {}, rubricEdit: null, collectBusy: false, collectStatus: "" };
 
   // ------------------------------------------------------------------ 공통
   let toastTimer = null;
@@ -148,6 +152,8 @@
     const st = desk.statusOf(m);
     const a = m.analysis;
     const drafts = data.drafts.filter((r) => r.draft.material_id === id);
+    const job = wf.jobFor(id);
+    const running = !!(job && job.status === "running");
     $("dotsMenu").innerHTML = dotsMenuHtml(m);
     const prov = [m.url ? desk.hostOf(m.url) : "직접 입력", kst(m.added_at || m.created_at)].filter(Boolean).map(esc).join(" · ");
     let html =
@@ -155,13 +161,16 @@
       `<p class="dmeta">${prov}</p>` +
       (m.url && isHttp(m.url) ? `<p class="dmeta"><a href="${esc(m.url)}">${esc(m.source_title || m.url)}</a></p>` : "") +
       `<div class="flags"><span class="flag ${esc(st.tone)}">${esc(st.ko)}</span></div>` +
-      (m.truncated ? `<div class="warn"><div class="wlab">원문 일부만 저장</div><p class="wtext">원문이 길어 앞 120,000자만 저장했습니다.</p></div>` : "") +
-      (m.gate && !m.gate.proceed ? `<div class="warn"><div class="wlab">코드 게이트 보류</div><p class="wtext">${esc(m.gate.reason)} — 그래도 분석할 수 있습니다.</p></div>` : "");
-    if (a) {
+      panels.sourceNotesHtml(m) +
+      (m.truncated ? `<div class="warn"><div class="wlab">원문 일부만 저장</div><p class="wtext">원문이 길어 앞 120,000자만 저장했습니다. 분석 결과의 한계에도 표시합니다.</p></div>` : "") +
+      (m.gate && !m.gate.proceed ? `<div class="warn"><div class="wlab">코드 게이트 보류</div><p class="wtext">${esc(m.gate.reason)} — 그래도 분석할 수 있습니다.</p></div>` : "") +
+      panels.jobPanelHtml(job);
+    if (m.material_brief) html += panels.briefHtml(m);
+    else if (a) {
       html +=
         `<section class="claimblock"><h2>요약</h2><p class="brief-summary">${esc(a.summary || a.reason)}</p>` +
         `<p class="whisper">판정 ${esc(a.decision)} · ${esc(a.reason)}</p>` +
-        (m.analysis_meta ? `<p class="whisper">엔진 gemini-rest · ${esc(m.analysis_meta.model)} · 원문 ${esc(m.analysis_meta.chars)}자 전달</p>` : "") +
+        (m.analysis_meta ? `<p class="whisper">엔진 ${esc(m.analysis_meta.engine)} · ${esc(m.analysis_meta.model)} · 원문 ${esc(m.analysis_meta.chars)}자 전달</p>` : "") +
         `</section>`;
       if (a.facts && a.facts.length) {
         html +=
@@ -172,38 +181,48 @@
       if (a.claims && a.claims.length) html += `<section class="claimblock"><h2>핵심 주장</h2>${a.claims.map(claimHtml).join("")}</section>`;
     }
     const angles = (a && a.angles) || [];
+    const silentReason = a && a.decision.startsWith("SILENT") && !angles.length ? `<p class="whisper">새 글쓰기 제안을 만들지 않았습니다: ${esc(a.reason)} 내 방향을 적어 쓸 수 있습니다.</p>` : "";
     html +=
-      `<section class="angleblock"><h3 class="ah">${angles.length ? "AI 제안 방향" : "쓸 방향"}</h3><div class="angles">` +
+      `<section class="angleblock"><h3 class="ah">${angles.length ? "AI 제안 방향" : "쓸 방향"}</h3>${silentReason}<div class="angles">` +
       angles
         .map(
           (g, i) =>
             `<label class="angle${i === 0 ? " on" : ""}"><input type="radio" name="angle" value="${esc(g.id)}"${i === 0 ? " checked" : ""}>` +
-            `<span class="dot" aria-hidden="true"></span><span class="atext"><strong>${esc(g.title)}</strong><span class="gist">${esc(g.gist)}</span></span>` +
-            `<span class="n">${esc(g.key)}</span></label>`,
+            `<span class="dot" aria-hidden="true"></span><span class="atext"><strong>${esc(g.title)}</strong><span class="gist">${esc(g.gist)}</span>` +
+            (g.next_step ? `<span class="gist">다음 확인: ${esc(g.next_step)}</span>` : "") +
+            `</span><span class="n">${esc(core.ANGLE_STYLES[g.key] || g.key)}</span></label>`,
         )
         .join("") +
       `<label class="angle${angles.length ? "" : " on"}"><input type="radio" name="angle" value=""${angles.length ? "" : " checked"}>` +
       `<span class="dot" aria-hidden="true"></span><span class="atext"><strong>＋ 내 방향 쓰기</strong><span class="gist">아래 메모를 방향으로 삼아 씁니다.</span></span></label>` +
       `</div>` +
-      `<textarea id="note" class="customin" aria-label="작가 메모 · 내 방향" placeholder="작가 메모 · 내 방향 (초안에 함께 전달) — 내 경험, 강조할 관점"></textarea>` +
+      `<textarea id="note" class="customin" aria-label="작가 메모 · 내 방향" placeholder="작가 메모 · 내 방향 (초안에 함께 전달) — 내 경험, 강조할 관점">${esc(ui.notes[id] || "")}</textarea>` +
       (a && a.counterargument && a.counterargument.text ? `<div class="counter"><b>반론</b> ${esc(a.counterargument.text)}</div>` : "") +
       (a && a.questions && a.questions.length ? `<ol class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>` : "") +
-      `</section>` +
-      `<div class="ctazone"><button class="bigbtn" type="button" data-action="draft">이 방향으로 초안 쓰기</button>` +
-      `<p class="pcaption">원문 전체와 저장된 작성 설정을 사용합니다.</p></div>` +
-      `<div class="secondary"><button class="linkbtn" type="button" data-action="analyze">${a ? "전체 자료로 다시 분석" : "AI 분석"}</button>` +
-      `<button class="linkbtn" type="button" data-action="decide" data-value="hold">나중에</button></div>`;
+      `</section>`;
+    const collectedFresh = m.origin === "collected" && !a;
+    html += collectedFresh
+      ? `<div class="ctazone"><button class="bigbtn" type="button" data-action="analyze"${running ? " disabled" : ""}>수집 자료 분석</button><p class="pcaption">${esc(m.source_note || "수집한 자료를 읽고 글쓰기 방향을 제안합니다.")}</p></div>` +
+        `<div class="secondary"><button class="linkbtn" type="button" data-action="draft">내 방향으로 바로 초안 쓰기</button><button class="linkbtn" type="button" data-action="decide" data-value="hold">나중에</button></div>`
+      : `<div class="ctazone"><button class="bigbtn" type="button" data-action="draft"${running ? " disabled" : ""}>이 방향으로 초안 쓰기</button>` +
+        `<p class="pcaption">원문 전체·반영한 보강 자료·저장된 작성 기준(평가 기준표·스타일)을 사용합니다.</p></div>` +
+        `<div class="secondary"><button class="linkbtn" type="button" data-action="analyze"${running ? " disabled" : ""}>${a ? "전체 자료로 다시 분석" : "AI 분석"}</button>` +
+        `<button class="linkbtn" type="button" data-action="decide" data-value="hold">나중에</button></div>`;
     if (drafts.length) {
       html +=
         `<section class="claimblock"><h2>이 글감의 초안</h2><div class="list">` +
         drafts.map((r) => `<button class="row" type="button" data-open-draft="${esc(r.draft_id)}"><span class="rowtext"><span class="rowtitle">${esc(r.draft.angle_label || "초안")}</span><span class="meta">${esc(kst(r.draft.updated_at))}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("") +
         `</div></section>`;
     }
+    html += panels.enrichmentHtml(m, ui.enrichState[id], ui.enrichInputs[id], drafts.map((r) => r.draft), !!ui.enrichBusy[id], ui.enrichMsg[id], !!ui.enrichOpen[id]);
+    html += panels.runsHtml(m);
     html += `<details class="sourcefold"><summary>원문 전체<span>${esc(String(m.body || "").length)}자</span></summary><div class="sourcebody">${esc(m.body)}</div></details>`;
     $("detailBody").innerHTML = html;
   }
 
   // ------------------------------------------------------------------ 초안
+  const KIND_KO = { draft: "초안", revise: "다시 쓰기", restore: "복원", enrich: "보강 반영" };
+
   async function draftBodyHtml(row) {
     const d = row.draft;
     const s = await wf.settings();
@@ -227,16 +246,18 @@
       `</div>` +
       `<div class="draft-text">${esc(d.content)}</div>` +
       (problems.length ? `<ul class="problems">${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "") +
+      panels.draftScoreHtml((revs.find((r) => r.meta) || {}).meta) +
       `<div class="draft-attachment draft-text" aria-live="polite">${esc(d.attachment_text || "")}</div>` +
       desk.draftReferencesHtml(d) +
       `<div class="reviseform" role="group" aria-label="초안 다시 쓰기"><input id="instruction" type="text" autocomplete="off" maxlength="400" aria-label="수정 요청 (선택)" placeholder="수정 요청 (선택) · 예: 도입을 짧게">` +
       `<button class="btn primary" type="button" data-action="revise">다시 쓰기</button></div>` +
-      `<p class="meta">원문 전체와 저장된 최신 작성 설정을 사용합니다. 요청을 비우면 새로 씁니다.</p>` +
+      `<p class="meta">원문 전체와 저장된 최신 작성 설정(평가 기준표·스타일)을 사용합니다. 요청을 비우면 새로 씁니다. 결과는 새 버전으로 덧붙입니다.</p>` +
       `<div class="sect-h">버전 ${revs.length}</div>` +
       revs
         .map(
           (r, i) =>
-            `<details class="tver"><summary>${esc(r.kind)} · ${esc(kst(r.created_at))} ${esc(r.note || "")}${i === 0 ? " · 현재 버전" : ""}</summary>` +
+            `<details class="tver"><summary>${esc(KIND_KO[r.kind] || r.kind)} · ${esc(kst(r.created_at))} ${esc(r.note || "")}${r.meta && r.meta.score ? ` · 루브릭 ${esc(Number(r.meta.score.total).toFixed(1))}` : ""}${i === 0 ? " · 현재 버전" : ""}</summary>` +
+            (r.meta && r.meta.comment ? `<p class="whisper">${esc(r.meta.comment)}</p>` : "") +
             `<div class="draft-text">${esc(r.content)}</div>` +
             (i === 0 ? "" : `<button class="btn" type="button" data-action="restore" data-value="${esc(r.rev_id)}">이 버전 복원</button>`) +
             `</details>`,
@@ -302,10 +323,13 @@
   async function renderSettings() {
     const s = await wf.settings();
     const secrets = await call("secrets.status");
+    const sources = await wf.sourcesView();
     const styleBoxes = Object.entries(core.ANGLE_STYLES)
       .map(([k, label]) => `<label class="chipcheck"><input type="checkbox" class="style" value="${esc(k)}"${s.angleStyles.includes(k) ? " checked" : ""}> ${esc(label)}</label>`)
       .join("");
     const keyline = (on, yes, no) => `<div class="keyline"><span class="${on ? "k-ok" : "k-warn"}">${on ? yes : no}</span></div>`;
+    const snap = window.CCAMaterials.computeSnapshot(data.materials);
+    const learned = window.CCAMaterials.directiveText(snap.rejected_angles);
     $("settingsBody").innerHTML =
       `<div class="sect"><h2>Gemini 키</h2><p class="note">키는 이 앱 전용 저장소에 보관됩니다. 화면·백업·기록에 다시 보여 주지 않지만, 기기 자체가 침해되면 읽힐 수 있습니다.</p>` +
       `<div class="field"><label for="gemini-key">Gemini API 키</label><input id="gemini-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="새 키를 붙여 넣기"></div>` +
@@ -315,9 +339,14 @@
       `<div class="field"><label for="s-audience">독자층</label><input id="s-audience" type="text" value="${esc(s.audience)}"></div>` +
       `<div class="field"><label for="s-tone">톤</label><input id="s-tone" type="text" value="${esc(s.tone)}"></div>` +
       `<div class="field"><label for="s-banned">금지 구문 (쉼표로 구분)</label><input id="s-banned" type="text" value="${esc(s.bannedPhrases.join(", "))}"></div>` +
-      `<label class="check-line"><input id="s-evidence" type="checkbox"${s.requireEvidence ? " checked" : ""}> 실명·시기·수치 실증 요구(끄면 정성적 자료도 통과)</label>` +
+      `<div class="field"><label for="s-rejected">제외 키워드 (쉼표로 구분 · 들어간 자료는 새 제안을 만들지 않음)</label><input id="s-rejected" type="text" value="${esc((s.rejectedKeywords || []).join(", "))}"></div>` +
+      `<p class="note">실증 요구: ${s.requireEvidence ? "켜짐" : "꺼짐"} — 아래 평가 기준표의 ‘구체적 수치·사례·출처 제시’ 선별 여부로 정합니다.</p>` +
       `<p class="note">방향 스타일(체크한 순서대로 1·2·3)</p><div class="chips">${styleBoxes}</div>` +
-      `<div class="field"><label for="s-directive">전체 지침</label><textarea id="s-directive">${esc(s.directive)}</textarea></div></div>` +
+      `<div class="field"><label for="s-directive">전체 지침</label><textarea id="s-directive">${esc(s.directive)}</textarea></div>` +
+      (learned ? `<p class="note">반복 거절에서 학습한 지침(보류 2회 또는 앞으로 빼기 1회)</p><pre class="learned">${esc(learned)}</pre>` : "") +
+      `<div class="btnrow"><button class="btn primary" type="button" data-action="settings-save">설정 저장</button></div></div>` +
+      panels.rubricSettingsHtml(rubric.view(s.rubric), ui.rubricEdit) +
+      panels.sourcesHtml(sources, ui.collectBusy, ui.collectStatus) +
       `<div class="sect"><h2>GitHub 발행</h2><p class="note">초안함의 <b>GitHub Pages에 발행</b> 버튼은 여기 저장한 PAT(또는 발행할 때 입력한 PAT)로 GitHub에 커밋합니다. PAT은 이 앱 전용 저장소에 보관하며 기기 자체가 침해되면 읽힐 수 있습니다.</p>` +
       `<div class="field"><label for="pat-key">GitHub PAT (repo contents 쓰기)</label><input id="pat-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="secret" placeholder="새 PAT를 붙여 넣기"></div>` +
       keyline(secrets.pat, "저장됨", "저장 안 함 — 발행할 때마다 입력") +
@@ -326,7 +355,7 @@
       `<div class="field"><label for="s-branch">브랜치</label><input id="s-branch" type="text" value="${esc(s.branch)}" autocapitalize="off"></div>` +
       `<div class="field"><label for="s-pages">Pages 기본 주소</label><input id="s-pages" type="url" value="${esc(s.pagesBase)}"></div>` +
       `<div class="btnrow"><button class="btn primary" type="button" data-action="settings-save">설정 저장</button></div></div>` +
-      `<div class="sect"><h2>백업</h2><p class="note">글감·초안·버전·발행 기록·설정을 JSON으로 내보냅니다. 키·PAT는 포함하지 않습니다.</p>` +
+      `<div class="sect"><h2>백업</h2><p class="note">글감·초안·버전·발행 기록·보강 대화·실행 기록·설정을 JSON으로 내보냅니다. 키·PAT는 포함하지 않습니다. 가져오기는 아직 없습니다.</p>` +
       `<div class="btnrow"><button class="btn" type="button" data-action="export">JSON 내보내기</button></div><textarea id="export-box" class="export-box" hidden readonly></textarea></div>`;
   }
 
@@ -365,7 +394,20 @@
 
   const actions = {
     add: async () => {
-      const out = await wf.addMaterial({ url: value("add-url"), title: value("add-title"), text: value("add-text") });
+      let out;
+      try {
+        out = await wf.addMaterial({ url: value("add-url"), title: value("add-title"), text: value("add-text") });
+      } catch (e) {
+        if (!(e instanceof window.CCAWorkflow.NeedsPasteError)) throw e;
+        // 가져오지 못하면 입력을 유지한 채 본문 붙여넣기 칸을 연다(원본 needs_paste).
+        const box = $("add-text");
+        box.hidden = false;
+        $("pasteToggle").setAttribute("aria-expanded", "true");
+        if (!value("add-title") && e.info && e.info.title) $("add-title").value = e.info.title;
+        box.focus();
+        toast(e.message, true);
+        return;
+      }
       ["add-url", "add-title", "add-text"].forEach((id) => ($(id).value = ""));
       if (out.duplicate) {
         toast("이미 저장한 글감입니다 — 해당 글감을 엽니다");
@@ -378,9 +420,83 @@
     },
     back: () => window.CCAApp.back(),
     analyze: async () => {
-      toast("원문 전체를 Gemini 로 분석하는 중…");
-      await wf.analyze(state.detailId);
-      toast("분석을 저장했습니다");
+      const id = state.detailId;
+      const started = await wf.startAnalysis(id, {
+        onProgress: (job) => {
+          if (state.view !== "detail" || state.detailId !== job.material_id) return;
+          const box = $("jobBox");
+          if (box) box.outerHTML = panels.jobPanelHtml(job);
+        },
+      });
+      await render();
+      started.promise
+        .then((result) => {
+          if (result && result.blocked) {
+            toast(result.message, true);
+            if (result.existing_id && result.existing_id !== id) return load().then(() => go({ type: "openMaterial", id: result.existing_id, materials: data.materials }));
+          } else toast("분석을 저장했습니다");
+          return render();
+        })
+        .catch((e) => {
+          toast(e.message || String(e), true);
+          return render();
+        });
+    },
+    "cancel-analysis": async (btn) => {
+      toast(wf.cancelAnalysis(btn.dataset.value));
+      btn.disabled = true;
+    },
+    "export-run": async (btn) => {
+      const run = await wf.getRun(btn.dataset.value);
+      const text = JSON.stringify(run, null, 2);
+      try {
+        await call("share.text", { title: `analysis-run-${run.run_id}.json`, text });
+      } catch (_e) {
+        copyText(text);
+      }
+    },
+    "enrich-send": async () => {
+      const id = state.detailId;
+      const input = Object.assign({}, ui.enrichInputs[id] || {});
+      ui.enrichBusy[id] = true;
+      ui.enrichMsg[id] = "";
+      await renderDetail();
+      try {
+        const out = await wf.sendEnrichment(id, input);
+        ui.enrichState[id] = out;
+        ui.enrichInputs[id] = { draft: input.draft, direction: input.direction };
+        ui.enrichMsg[id] = out.notice;
+      } catch (e) {
+        ui.enrichMsg[id] = e.message || "처리하지 못했습니다. 다시 시도해 주세요.";
+      } finally {
+        ui.enrichBusy[id] = false;
+      }
+      await render();
+    },
+    "rubric-memo": async () => {
+      const r = await wf.rubricAction({ action: "memo", memo: value("rubricMemo") });
+      toast(r.message);
+      await render();
+    },
+    collect: async () => {
+      ui.collectBusy = true;
+      ui.collectStatus = "출처 목록을 가져오는 중…";
+      await renderSettings();
+      try {
+        const report = await wf.collectNow({ onProgress: (msg) => { const el = $("collectStatus"); if (el) el.textContent = msg; } });
+        ui.collectStatus = report.message;
+        toast(report.message, !report.ok);
+      } catch (e) {
+        ui.collectStatus = e.message || String(e);
+        toast(ui.collectStatus, true);
+      } finally {
+        ui.collectBusy = false;
+      }
+      await render();
+    },
+    "source-add": async () => {
+      await wf.addSource({ id: value("src-id").trim(), name: value("src-name").trim(), type: value("src-type"), url: value("src-url").trim() });
+      toast("출처를 추가했습니다");
       await render();
     },
     decide: async (btn) => {
@@ -395,14 +511,15 @@
       const angleId = picked && picked.value ? Number(picked.value) : null;
       toast("초안을 쓰는 중…");
       const draft = await wf.createDraft(state.detailId, { angleId, note: value("note") });
+      delete ui.notes[state.detailId];
       if (draft.lint_problems.length) toast("초안 저장 · 검사 메모: " + draft.lint_problems.join(" / "));
       await load();
       go({ type: "openDraft", id: draft.draft_id, drafts: data.drafts });
     },
     revise: async () => {
       toast("새 버전을 쓰는 중…");
-      await wf.revise(state.openDraft, value("instruction"));
-      toast("새 버전을 저장했습니다");
+      const out = await wf.revise(state.openDraft, value("instruction"));
+      toast(out.response_comment || "새 버전을 저장했습니다");
       await render();
     },
     restore: async (btn) => {
@@ -445,7 +562,7 @@
         audience: value("s-audience").trim(),
         tone: value("s-tone").trim(),
         bannedPhrases: value("s-banned").split(",").map((x) => x.trim()).filter(Boolean),
-        requireEvidence: $("s-evidence").checked,
+        rejectedKeywords: value("s-rejected").split(",").map((x) => x.trim()).filter(Boolean),
         angleStyles: styles.length ? styles : core.defaultSettings().angleStyles,
         directive: value("s-directive").trim(),
         repo: value("s-repo"),
@@ -498,6 +615,23 @@
       el.setAttribute("aria-expanded", box.hidden ? "false" : "true");
       return;
     }
+    if ((el = hit("[data-enrich-apply]"))) return enrichApply(el.dataset.enrichApply, el.dataset.mode);
+    if ((el = hit("[data-enrich-draft]"))) return enrichToDraft(el.dataset.enrichDraft);
+    if ((el = hit("[data-genre]"))) return rubricDo({ action: "use_genre", genre: el.dataset.genre });
+    if ((el = hit("[data-use-id]"))) return rubricDo({ action: "toggle_use", id: el.dataset.useId, track: el.dataset.useTrack });
+    if ((el = hit("[data-rubric-edit]"))) {
+      ui.rubricEdit = ui.rubricEdit === el.dataset.rubricEdit ? null : el.dataset.rubricEdit;
+      return renderSettings();
+    }
+    if ((el = hit("[data-rubric-save]"))) {
+      const ta = document.querySelector(`textarea[data-rubric-prompt="${el.dataset.rubricSave}"]`);
+      return rubricDo({ action: "override", id: el.dataset.rubricSave, prompt: ta ? ta.value : "" }, true);
+    }
+    if ((el = hit("[data-rubric-clear]"))) return rubricDo({ action: "override", id: el.dataset.rubricClear, prompt: "" }, true);
+    if ((el = hit("[data-source-remove]"))) {
+      if (!window.confirm("이 출처를 목록에서 지울까요? 이미 모은 글감은 그대로 남습니다.")) return;
+      return busy(el, () => wf.removeSource(el.dataset.sourceRemove).then(render));
+    }
     if ((el = hit("[data-action]"))) {
       ev.preventDefault();
       const fn = actions[el.dataset.action];
@@ -530,6 +664,17 @@
           input.checked = saved;
           toast((e && e.message) || "표시 설정을 저장하지 못했습니다", true);
         });
+    } else if (ev.target.dataset && ev.target.dataset.sourceToggle) {
+      const input = ev.target;
+      wf.toggleSource(input.dataset.sourceToggle, input.checked)
+        .then(() => toast(`출처를 ${input.checked ? "켰습니다" : "껐습니다"}`))
+        .catch((e) => {
+          input.checked = !input.checked;
+          toast(e.message || String(e), true);
+        });
+    } else if (ev.target.dataset && ev.target.dataset.enrichInput && state.detailId) {
+      ui.enrichInputs[state.detailId] = ui.enrichInputs[state.detailId] || {};
+      ui.enrichInputs[state.detailId][ev.target.dataset.enrichInput] = ev.target.value;
     } else if (ev.target.id === "confirm-publish") {
       const btn = document.querySelector('[data-action="publish"]');
       if (btn) btn.disabled = !ev.target.checked;
@@ -538,12 +683,98 @@
 
   document.addEventListener("keydown", (ev) => {
     // 한 줄 입력의 Enter 는 실행, 한글 조합 중 Enter 는 무시(데스크톱 미니앱과 같은 규칙).
-    if (ev.key !== "Enter" || ev.isComposing || ev.target.tagName !== "INPUT") return;
+    if (ev.key !== "Enter" || ev.isComposing || ev.keyCode === 229 || ev.target.tagName !== "INPUT") return;
     const id = ev.target.id;
-    const target = id === "add-url" || id === "add-title" ? '[data-action="add"]' : id === "pub-query" ? '[data-action="pub-search"]' : id === "instruction" ? '[data-action="revise"]' : null;
+    const TARGETS = {
+      "add-url": "add", "add-title": "add", "pub-query": "pub-search", instruction: "revise",
+      enrichUrl: "enrich-send", enrichTitle: "enrich-send", enrichDirection: "enrich-send",
+      "src-url": "source-add", "src-name": "source-add", "src-id": "source-add",
+    };
+    const target = TARGETS[id] ? `[data-action="${TARGETS[id]}"]` : null;
     if (!target) return;
     ev.preventDefault();
     document.querySelector(target).click();
+  });
+
+  async function rubricDo(data, closeEditor) {
+    try {
+      const r = await wf.rubricAction(data);
+      if (closeEditor) ui.rubricEdit = null;
+      toast(r.message);
+      await renderSettings();
+    } catch (e) {
+      toast(e.message || String(e), true);
+    }
+  }
+
+  async function enrichApply(cid, mode) {
+    const id = state.detailId;
+    if (ui.enrichBusy[id]) return;
+    ui.enrichBusy[id] = true;
+    await renderDetail();
+    try {
+      const out = await wf.applyEnrichment(id, cid, mode);
+      ui.enrichState[id] = out;
+      ui.enrichMsg[id] = out.notice;
+    } catch (e) {
+      ui.enrichMsg[id] = e.message || "반영하지 못했습니다.";
+    } finally {
+      ui.enrichBusy[id] = false;
+    }
+    await render();
+  }
+
+  async function enrichToDraft(cid) {
+    const id = state.detailId;
+    const drafts = data.drafts.filter((r) => r.draft.material_id === id);
+    if (ui.enrichBusy[id] || !drafts.length) return;
+    const target = (ui.enrichInputs[id] || {}).draft || drafts[0].draft_id;
+    ui.enrichBusy[id] = true;
+    ui.enrichMsg[id] = "초안의 새 버전을 작성하고 있습니다…";
+    await renderDetail();
+    try {
+      await wf.enrichDraft(target, cid);
+      ui.enrichBusy[id] = false;
+      toast("보강 내용을 새 초안 버전에 반영했습니다");
+      await load();
+      return go({ type: "openDraft", id: target, drafts: data.drafts });
+    } catch (e) {
+      ui.enrichBusy[id] = false;
+      ui.enrichMsg[id] = e.message || "초안에 반영하지 못했습니다.";
+      await renderDetail();
+    }
+  }
+
+  // <details> 의 toggle 은 버블링되지 않아 캡처 단계에서 받는다. 처음 펼칠 때 대화를 불러온다.
+  document.addEventListener(
+    "toggle",
+    (ev) => {
+      if (ev.target.id !== "enrichmentPanel" || !state.detailId) return;
+      const id = state.detailId;
+      ui.enrichOpen[id] = ev.target.open;
+      if (ev.target.open && !ui.enrichState[id]) {
+        ui.enrichState[id] = { messages: [], candidates: [], version: 0 };
+        wf.getEnrichment(id)
+          .then((st) => {
+            ui.enrichState[id] = st;
+            if (state.detailId === id) return renderDetail();
+          })
+          .catch((e) => {
+            ui.enrichMsg[id] = e.message || "대화를 불러오지 못했습니다.";
+          });
+      }
+    },
+    true,
+  );
+
+  document.addEventListener("input", (ev) => {
+    const t = ev.target;
+    if (t.dataset && t.dataset.enrichInput && state.detailId) {
+      ui.enrichInputs[state.detailId] = ui.enrichInputs[state.detailId] || {};
+      ui.enrichInputs[state.detailId][t.dataset.enrichInput] = t.value;
+    } else if (t.id === "note" && state.detailId) {
+      ui.notes[state.detailId] = t.value;
+    }
   });
 
   window.CCAApp = {

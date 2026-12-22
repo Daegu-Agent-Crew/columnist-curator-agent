@@ -1,5 +1,6 @@
 package com.daegu.curator.net
 
+import com.daegu.curator.BlockedUrlException
 import com.daegu.curator.UserFacingException
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -16,11 +17,11 @@ class UrlGuard(private val resolve: (String) -> List<InetAddress> = { InetAddres
         val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: throw UserFacingException("URL 을 해석할 수 없습니다")
         val scheme = uri.scheme?.lowercase().orEmpty()
         if (scheme != "http" && scheme != "https") {
-            throw UserFacingException("허용되지 않는 URL 스킴입니다(${scheme.ifEmpty { "없음" }}, http/https 만 허용)")
+            throw BlockedUrlException("허용되지 않는 URL 스킴입니다(${scheme.ifEmpty { "없음" }}, http/https 만 허용)")
         }
         val host = uri.host?.lowercase()?.trimEnd('.').orEmpty()
-        if (host.isEmpty()) throw UserFacingException("URL 에 호스트가 없습니다")
-        if (host == "localhost" || host.endsWith(".localhost")) throw UserFacingException("내부 주소는 가져올 수 없습니다(localhost)")
+        if (host.isEmpty()) throw BlockedUrlException("URL 에 호스트가 없습니다")
+        if (host == "localhost" || host.endsWith(".localhost")) throw BlockedUrlException("내부 주소는 가져올 수 없습니다(localhost)")
         val addresses = try {
             resolve(host.trim('[', ']'))
         } catch (e: Exception) {
@@ -28,7 +29,7 @@ class UrlGuard(private val resolve: (String) -> List<InetAddress> = { InetAddres
         }
         if (addresses.isEmpty()) throw UserFacingException("호스트 주소를 찾지 못했습니다")
         addresses.firstOrNull { !isPublic(it) }?.let {
-            throw UserFacingException("내부·사설 주소는 가져올 수 없습니다(${it.hostAddress})")
+            throw BlockedUrlException("내부·사설 주소는 가져올 수 없습니다(${it.hostAddress})")
         }
         return uri.toURL()
     }

@@ -165,4 +165,47 @@ class SqliteStoreTest {
         assertEquals(1, dump.getJSONArray("drafts").getJSONObject(0).getJSONArray("revisions").length())
         assertTrue(dump.has("settings"))
     }
+
+    @Test
+    fun staleMaterialSaveIsRejectedAndUpdatedAtAlwaysAdvances() {
+        val first = store.saveMaterial(JSONObject().put("title", "a"))
+        val second = store.saveMaterial(JSONObject(first.toString()).put("status", "held"), first.getString("updated_at"))
+        assertTrue(second.getString("updated_at") > first.getString("updated_at"))
+        val err = assertThrows(UserFacingException::class.java) {
+            store.saveMaterial(JSONObject(first.toString()).put("status", "rejected"), first.getString("updated_at"))
+        }
+        assertTrue(err.message!!.contains("자료 상태가 바뀌었습니다"))
+        assertEquals("held", store.getMaterial(first.getString("id"))!!.getString("status"))
+    }
+
+    @Test
+    fun docsAreVersionedAndRestrictedToKnownPrefixes() {
+        assertNull(store.getDoc("enrichment:M-1"))
+        val v1 = store.putDoc("enrichment:M-1", JSONObject().put("messages", org.json.JSONArray()), 0)
+        assertEquals(1, v1.getInt("version"))
+        val v2 = store.putDoc("enrichment:M-1", JSONObject(v1.toString()).put("x", 1), 1)
+        assertEquals(2, v2.getInt("version"))
+        assertThrows(UserFacingException::class.java) { store.putDoc("enrichment:M-1", JSONObject(), 1) }
+        assertEquals(3, store.putDoc("enrichment:M-1", JSONObject(), null).getInt("version"))
+        assertThrows(UserFacingException::class.java) { store.putDoc("settings", JSONObject(), null) }
+        assertThrows(UserFacingException::class.java) { store.getDoc("secret:gemini") }
+        store.putDoc("run:J-1", JSONObject().put("status", "completed"), null)
+        val docs = store.exportAll().getJSONObject("docs")
+        assertTrue(docs.has("enrichment:M-1"))
+        assertEquals("completed", docs.getJSONObject("run:J-1").getString("status"))
+    }
+
+    @Test
+    fun revisionMetaIsStoredPerVersionAndStaleRevisionsAreRefused() {
+        val draft = store.createDraft("M-1", "제목", "방향", "첫 본문", "", null, JSONObject().put("score", JSONObject().put("total", 80.5)))
+        val firstRev = draft.getString("revision_id")
+        assertEquals(80.5, draft.getJSONArray("revisions").getJSONObject(0).getJSONObject("meta").getJSONObject("score").getDouble("total"), 0.0)
+        val revised = store.addRevision(draft.getString("draft_id"), "revise", "새 본문", "짧게", null, false, JSONObject().put("comment", "줄임"), firstRev)
+        assertEquals("줄임", revised.getJSONArray("revisions").getJSONObject(1).getJSONObject("meta").getString("comment"))
+        val err = assertThrows(UserFacingException::class.java) {
+            store.addRevision(draft.getString("draft_id"), "revise", "또 다른 본문", "", null, false, null, firstRev)
+        }
+        assertTrue(err.message!!.contains("작성 중 초안이나 원자료가 바뀌었습니다"))
+        assertEquals(2, store.getDraft(draft.getString("draft_id"))!!.getJSONArray("revisions").length())
+    }
 }

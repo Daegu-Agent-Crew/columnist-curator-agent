@@ -37,15 +37,25 @@ object HtmlText {
         return if (text.length > MAX_CHARS) Extracted(title, text.substring(0, MAX_CHARS), true) else Extracted(title, text, false)
     }
 
-    private fun ogTitle(html: String): String? = META_RE.findAll(html).map { it.value }.firstOrNull {
-        Regex("(property|name)\\s*=\\s*[\"']og:title[\"']", RegexOption.IGNORE_CASE).containsMatchIn(it)
-    }?.let { tag ->
-        Regex("content\\s*=\\s*\"([^\"]*)\"|content\\s*=\\s*'([^']*)'", RegexOption.IGNORE_CASE).find(tag)?.let { m ->
-            clean(m.groupValues[1].ifEmpty { m.groupValues[2] })
-        }
-    }?.takeIf { it.isNotEmpty() }
+    private fun ogTitle(html: String): String? = meta(html, "og:title").ifEmpty { null }
 
-    private fun clean(text: String) = decode(TAG_RE.replace(text, " ")).replace(Regex("\\s+"), " ").trim()
+    /** `<meta property|name="key" content="…">` 의 값. 처음 찾은 키를 쓴다(원본 _html_meta). */
+    fun meta(html: String, vararg keys: String): String {
+        val tags = META_RE.findAll(html).map { it.value }.toList()
+        for (key in keys) {
+            val nameRe = Regex("(property|name|itemprop)\\s*=\\s*[\"']" + Regex.escape(key) + "[\"']", RegexOption.IGNORE_CASE)
+            val tag = tags.firstOrNull { nameRe.containsMatchIn(it) } ?: continue
+            val m = Regex("content\\s*=\\s*\"([^\"]*)\"|content\\s*=\\s*'([^']*)'", RegexOption.IGNORE_CASE).find(tag) ?: continue
+            val value = clean(m.groupValues[1].ifEmpty { m.groupValues[2] })
+            if (value.isNotEmpty()) return value
+        }
+        return ""
+    }
+
+    /** 태그를 지운 짧은 문자열(제목·요약용). */
+    fun inline(text: String): String = clean(text)
+
+    internal fun clean(text: String) = decode(TAG_RE.replace(text, " ")).replace(Regex("\\s+"), " ").trim()
 
     private fun decode(text: String): String = ENTITY_RE.replace(text) { m ->
         val name = m.groupValues[1]

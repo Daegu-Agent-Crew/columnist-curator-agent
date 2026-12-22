@@ -38,6 +38,7 @@
       requireEvidence: true,
       questionsPerPack: 3,
       directive: "",
+      rejectedKeywords: [],
       repo: "Daegu-Agent-Crew/columnist-curator-agent",
       branch: "main",
       pagesBase: "https://daegu-agent-crew.github.io/columnist-curator-agent/",
@@ -462,7 +463,12 @@
     return ((analysis && analysis.angles) || []).find((a) => Number(a.id) === Number(angleId)) || null;
   }
 
-  function buildDraftPrompt(material, angleId, note, s) {
+  /**
+   * extra: rubricBlock(작성 트랙 루브릭) · learnedDirective(반복 거절에서 승격한 지침) · supplementText(반영한 보강 자료).
+   * 원본 build_draft_prompt 와 같은 순서로 붙인다.
+   */
+  function buildDraftPrompt(material, angleId, note, s, extra) {
+    const x = extra || {};
     const a = material.analysis || {};
     const facts = a.facts || [];
     const claims = checkClaimSources(a.claims || [], facts, material.body || "");
@@ -487,7 +493,10 @@
       "당신은 오직 한 사람(아래 독자층의 칼럼니스트)만을 위해 글을 쓰는 '전속 칼럼니스트'다.\n" +
       "아래 재료로 칼럼 초안 한 편을 한국어로 써라. 재료는 이미 선별된 글감이다.\n\n" +
       settingsBlock(s) +
+      ((s.rejectedKeywords || []).length ? `- 영구 제외 키워드: ${s.rejectedKeywords.join(", ")}\n` : "") +
       (s.directive ? `[편집 지침]\n${s.directive}\n\n` : "\n") +
+      (x.learnedDirective ? `[학습된 편집 지침]\n${x.learnedDirective}\n\n` : "") +
+      (x.rubricBlock ? `[이 글을 채점할 루브릭 — 체크된 항목만]\n${x.rubricBlock}\n\n` : "") +
       `[전속 칼럼니스트 규칙]\n${DRAFT_RULES}\n\n` +
       `[이 글에서 택한 각도]\n${angleLine}\n[작가 메모 (주관식)]\n${String(note || "").trim() || "(없음)"}\n\n` +
       `[글감]\n제목: ${material.title || ""}\n출처: ${material.url || "(직접 입력)"}\n` +
@@ -498,21 +507,55 @@
       "\n\n[질문 (답을 초안에 직접 쓰지 말고, 답할 재료로만 쓸 것)]\n" +
       ((a.questions || []).map((q, i) => `Q${i + 1}. ${q}`).join("\n") || "(없음)") +
       `\n\n[원문]\n${sourceForPrompt(material.body) || "(없음)"}` +
-      "\n\n출처 URL과 별도의 인용 목록은 앱에서 붙인다. 본문에는 출처 목록·각주를 덧붙이지 말라." +
+      (x.supplementText || "") +
+      "\n\n출처 URL과 별도의 인용 목록은 앱에서 붙인다. 본문에는 출처 목록·각주를 덧붙이지 말고, 원문은 재료로 활용하라." +
       "\n\n출력: 초안 본문만. 제목 줄·머리말·설명·JSON·불릿 없이 문단으로만 써라."
     );
   }
 
-  function buildRevisionPrompt(current, instruction, s) {
+  const REVISE_RULES =
+    "1) 지시받은 부분만 고친다. 지시와 무관한 문장·문단을 새로 쓰거나 지우지 않는다.\n" +
+    "2) 현재 초안과 재료에 없는 사실·수치·인물·인용을 만들지 않는다.\n" +
+    "3) 완성된 글 한 편으로 낸다. 제목 줄·머리말·설명·불릿 없이 문단만 쓴다.\n" +
+    "4) '~가 아니라' 대비 구문, 과장 형용사, 질문형 결말은 쓰지 않는다.\n" +
+    "5) 분량은 현재 초안과 비슷하게 유지한다(±20%).\n";
+
+  /** 원본 build_revision_prompt — 자료·작성 기준(sourceContext)을 참고 입력으로 앞에 두고 [코멘트]/[본문] 형식으로 받는다. */
+  function buildRevisionPrompt(current, instruction, s, extra) {
+    const x = extra || {};
     const ask = String(instruction || "").trim();
+    const scoreLine = typeof x.prevTotal === "number" ? ` (현재 자체 채점 ${x.prevTotal.toFixed(1)}점)` : "";
     return (
-      "당신은 전속 칼럼니스트다. 아래 초안을 고쳐 새 버전 본문만 출력하라.\n\n" +
-      settingsBlock(s) +
-      `\n[전속 칼럼니스트 규칙]\n${DRAFT_RULES}\n\n` +
-      (ask ? `[작가의 수정 요청]\n${ask}\n\n` : "[작가의 수정 요청]\n(없음 — 현재 편집 설정으로 다시 써라)\n\n") +
-      `[현재 초안]\n${current}\n\n` +
-      "초안에 없는 사실·수치·인물·인용을 새로 만들지 않는다.\n출력: 고친 본문만. 설명·제목·JSON 없이."
+      "당신은 한 사람만을 위해 글을 고쳐 쓰는 '전속 칼럼니스트'다.\n" +
+      (x.sourceContext ? `[자료와 작성 기준 — 참고 입력]\n${x.sourceContext}\n\n` : "") +
+      "아래 [현재 초안]을 [수정 지시]대로 고쳐 완성본 한 편을 내라.\n\n" +
+      `[편집 설정]\n- 독자층: ${s.audience}\n- 톤: ${s.tone}\n- 금지 구문: ${(s.bannedPhrases || []).join(", ") || "(없음)"}\n\n` +
+      (x.rubricBlock ? `${x.rubricBlock}\n\n` : "") +
+      `[현재 초안${scoreLine}]\n${current || ""}\n\n` +
+      `[수정 지시]\n${ask || "(없음 — 현재 편집 설정으로 다시 써라)"}\n\n` +
+      `[고치는 규칙]\n${REVISE_RULES}\n\n` +
+      "출력 형식(그대로 지켜라):\n[코멘트] 무엇을 어떻게 바꿨는지 한 문장\n[본문]\n수정된 글 전문\n"
     );
+  }
+
+  /** [코멘트]/[본문] 형식에서 코멘트와 본문을 가른다. 형식이 없으면 전체를 본문으로 본다(원본 split_revision). */
+  function splitRevision(text) {
+    let t = String(text || "").trim();
+    if (t.startsWith("```")) t = t.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "").trim();
+    if (!t) return { comment: "", body: "" };
+    const m = /\[\s*본문\s*\]/.exec(t);
+    let comment = "";
+    let body;
+    if (m) {
+      const head = t.slice(0, m.index);
+      body = t.slice(m.index + m[0].length);
+      const cm = /\[\s*코멘트\s*\]\s*([^\n]+)/.exec(head);
+      comment = cm ? cm[1].trim() : head.replace(/\[\s*코멘트\s*\]/, "").trim().split("\n")[0];
+    } else {
+      body = t.replace(/^\s*\[\s*코멘트\s*\]\s*/, "");
+    }
+    body = body.trim().replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "").trim();
+    return { comment: comment.trim().slice(0, 300), body };
   }
 
   function cleanDraft(text) {
@@ -767,6 +810,7 @@
     buildAnalysisPrompt,
     buildDraftPrompt,
     buildRevisionPrompt,
+    splitRevision,
     findAngle,
     cleanDraft,
     escapeHtml,
