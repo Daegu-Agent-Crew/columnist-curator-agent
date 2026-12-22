@@ -27,6 +27,7 @@
 
   function statusOf(m) {
     const st = (m && m.status) || "new";
+    if (st === "invalidated") return { key: "invalidated", ko: "원문 바뀜 · 다시 확인", tone: "tone-warn" };
     if (st === "drafted") return { key: "approved", ko: "채택", tone: "tone-good" };
     if (st === "held") return { key: "temp", ko: "보류", tone: "tone-mute" };
     if (st === "rejected") return { key: "perm", ko: "앞으로 빼기", tone: "tone-mute" };
@@ -250,7 +251,7 @@
   return {
     PAGE_SIZE,
     FILTERS,
-    statusOf,
+    statusOf, SILENT_KO,
     filterCounts,
     filterItems,
     filterKo,

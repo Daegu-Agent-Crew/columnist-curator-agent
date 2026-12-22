@@ -6,6 +6,7 @@
   const desk = window.CCADesk;
   const panels = window.CCAPanels;
   const rubric = window.CCARubric;
+  const M = window.CCAMaterials;
   const call = window.CCABridge.call;
   const wf = window.CCAWorkflow.createWorkflow({ call, core });
   const esc = core.escapeHtml;
@@ -134,17 +135,43 @@
   }
 
   function dotsMenuHtml(m) {
-    const restore = ["held", "rejected"].includes(m.status);
+    const live = M.liveDecisions(m).live;
+    const last = live[live.length - 1];
+    const forced = !!(last && last.action === "force");
+    const restore = ["held", "rejected"].includes(m.status) || forced;
+    const verdict = m.analysis ? String(m.analysis.decision || "") : m.gate && !m.gate.proceed ? "SILENT" : "";
+    const canForce = verdict.startsWith("SILENT") && !live.length;
     return (
+      (canForce ? `<button class="mitem" type="button" role="menuitem" data-action="force-adopt">직접 고르기</button><div class="msep"></div>` : "") +
       `<button class="mitem" type="button" role="menuitem" data-action="decide" data-value="hold"${m.status === "held" ? " disabled" : ""}>보류</button>` +
       `<button class="mitem danger" type="button" role="menuitem" data-action="decide" data-value="reject"${m.status === "rejected" ? " disabled" : ""}>앞으로 빼기</button>` +
-      (restore ? `<div class="msep"></div><button class="mitem" type="button" role="menuitem" data-action="decide" data-value="restore">되돌리기</button>` : "")
+      (restore ? `<div class="msep"></div><button class="mitem" type="button" role="menuitem" data-action="decide" data-value="restore">${forced ? "직접 고르기 되돌리기" : "되돌리기"}</button>` : "")
+    );
+  }
+
+  /** 원문 교체 뒤 다시 고르기 전까지 보여 주는 경고(원본 warnHtml). */
+  function invalidatedHtml(m) {
+    const { pendingInvalidation } = M.liveDecisions(m);
+    if (!pendingInvalidation) return "";
+    const rec = (m.decisions || []).filter((d) => d.action === "invalidate").pop();
+    const diff = (rec.diff || []).map((d) => `<li>${esc(d)}</li>`).join("");
+    return `<div class="warn" id="invalidatedWarn"><div class="wlab">원문이 바뀌었습니다</div><p class="wtext">${esc(rec.reason)} 바뀐 원문으로 다시 분석했습니다. 방향을 다시 골라 초안을 쓰거나 보류해 주세요. 이전 초안·발행 기록은 그대로 남습니다.</p>${diff ? `<ul>${diff}</ul>` : ""}</div>`;
+  }
+
+  function replaceSourceHtml(m, running) {
+    return (
+      `<details class="sourcefold" id="replaceFold"><summary>원문 바꾸기<span>새 본문으로 다시 분석</span></summary>` +
+      `<div class="replacebox"><p class="whisper">새 원문 전체를 다시 분석해 성공했을 때만 원문을 바꿉니다. 실패·취소되면 지금 원문과 채택이 그대로 남습니다. 이미 쓴 초안·발행 기록은 바뀌지 않고 '이전 원문 기준'으로 표시됩니다.</p>` +
+      `<textarea id="replace-body" class="customin" aria-label="바꿀 원문" placeholder="바뀐 원문 전체를 붙여 넣으세요"${running ? " disabled" : ""}></textarea>` +
+      `<label class="check-line"><input id="confirm-replace" type="checkbox"${running ? " disabled" : ""}> 원문을 바꾸면 이전 채택·고른 방향이 해제되는 것을 확인했습니다</label>` +
+      `<button class="btn primary" type="button" data-action="replace-source" disabled>새 원문으로 분석 후 바꾸기</button></div></details>`
     );
   }
 
   async function renderDetail() {
     const id = state.detailId;
-    const m = await call("materials.get", { id });
+    const raw = await call("materials.get", { id });
+    const m = raw && M.viewMaterial(raw);
     if (!m) {
       state = desk.back(state).state;
       return renderDesk();
@@ -160,7 +187,8 @@
       `<h1 class="dtitle">${esc(m.title || "(제목 없음)")}</h1>` +
       `<p class="dmeta">${prov}</p>` +
       (m.url && isHttp(m.url) ? `<p class="dmeta"><a href="${esc(m.url)}">${esc(m.source_title || m.url)}</a></p>` : "") +
-      `<div class="flags"><span class="flag ${esc(st.tone)}">${esc(st.ko)}</span></div>` +
+      `<div class="flags"><span class="flag ${esc(st.tone)}">${esc(st.ko)}</span>${a && a.forced ? `<span class="flag tone-warn">직접 고름 · ${esc(desk.SILENT_KO && desk.SILENT_KO[a.forced.from_verdict] ? desk.SILENT_KO[a.forced.from_verdict].ko : a.forced.from_verdict)}에서</span>` : ""}</div>` +
+      invalidatedHtml(m) +
       panels.sourceNotesHtml(m) +
       (m.truncated ? `<div class="warn"><div class="wlab">원문 일부만 저장</div><p class="wtext">원문이 길어 앞 120,000자만 저장했습니다. 분석 결과의 한계에도 표시합니다.</p></div>` : "") +
       (m.gate && !m.gate.proceed ? `<div class="warn"><div class="wlab">코드 게이트 보류</div><p class="wtext">${esc(m.gate.reason)} — 그래도 분석할 수 있습니다.</p></div>` : "") +
@@ -181,9 +209,10 @@
       if (a.claims && a.claims.length) html += `<section class="claimblock"><h2>핵심 주장</h2>${a.claims.map(claimHtml).join("")}</section>`;
     }
     const angles = (a && a.angles) || [];
-    const silentReason = a && a.decision.startsWith("SILENT") && !angles.length ? `<p class="whisper">새 글쓰기 제안을 만들지 않았습니다: ${esc(a.reason)} 내 방향을 적어 쓸 수 있습니다.</p>` : "";
+    const silentReason = a && a.decision.startsWith("SILENT") && !angles.length ? `<p class="whisper">새 글쓰기 제안을 만들지 않았습니다: ${esc(a.reason)} 내 방향을 적어 쓰거나, 오른쪽 <b>···</b> 메뉴의 <b>직접 고르기</b>로 원문에서 방향과 질문을 엽니다.</p>` :
+      a && a.forced ? `<p class="whisper">직접 고르기로 연 방향입니다. AI 판정이 아니라 원문 문장에서 만든 기본 방향·질문입니다.</p>` : "";
     html +=
-      `<section class="angleblock"><h3 class="ah">${angles.length ? "AI 제안 방향" : "쓸 방향"}</h3>${silentReason}<div class="angles">` +
+      `<section class="angleblock"><h3 class="ah">${a && a.forced ? "직접 고른 방향" : angles.length ? "AI 제안 방향" : "쓸 방향"}</h3>${silentReason}<div class="angles">` +
       angles
         .map(
           (g, i) =>
@@ -211,11 +240,12 @@
     if (drafts.length) {
       html +=
         `<section class="claimblock"><h2>이 글감의 초안</h2><div class="list">` +
-        drafts.map((r) => `<button class="row" type="button" data-open-draft="${esc(r.draft_id)}"><span class="rowtext"><span class="rowtitle">${esc(r.draft.angle_label || "초안")}</span><span class="meta">${esc(kst(r.draft.updated_at))}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("") +
+        drafts.map((r) => `<button class="row" type="button" data-open-draft="${esc(r.draft_id)}"><span class="rowtext"><span class="rowtitle">${esc(r.draft.angle_label || "초안")}${M.draftFromPreviousSource(m, r.draft_id) ? ` <span class="flag tone-mute">이전 원문 기준</span>` : ""}</span><span class="meta">${esc(kst(r.draft.updated_at))}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("") +
         `</div></section>`;
     }
     html += panels.enrichmentHtml(m, ui.enrichState[id], ui.enrichInputs[id], drafts.map((r) => r.draft), !!ui.enrichBusy[id], ui.enrichMsg[id], !!ui.enrichOpen[id]);
     html += panels.runsHtml(m);
+    html += replaceSourceHtml(m, running);
     html += `<details class="sourcefold"><summary>원문 전체<span>${esc(String(m.body || "").length)}자</span></summary><div class="sourcebody">${esc(m.body)}</div></details>`;
     $("detailBody").innerHTML = html;
   }
@@ -229,7 +259,10 @@
     const secrets = await call("secrets.status");
     const problems = core.lintPackText(d.content, s.bannedPhrases);
     const revs = d.revisions.slice().reverse();
+    const material = d.material_id ? await call("materials.get", { id: d.material_id }) : null;
+    const previousSource = !!material && M.draftFromPreviousSource(material, d.draft_id);
     return (
+      (previousSource ? `<div class="warn" id="previousSourceWarn"><div class="wlab">이전 원문 기준</div><p class="wtext">이 초안${d.publication ? "과 발행 기록" : ""}은 원문을 바꾸기 전 원문으로 썼습니다. 내용은 그대로 보존합니다. 현재 원문으로 새 초안을 만든 뒤 다시 써 주세요.</p></div>` : "") +
       `<div class="drow"><span class="meta">최신 초안 v${revs.length || 1} · ${esc(d.angle_label || "-")}</span>` +
       `<span class="push"><button class="btn" type="button" data-action="copy">복사</button>` +
       (d.material_id ? `<button class="btn" type="button" data-open-material="${esc(d.material_id)}">원 글감</button>` : "") +
@@ -250,7 +283,7 @@
       `<div class="draft-attachment draft-text" aria-live="polite">${esc(d.attachment_text || "")}</div>` +
       desk.draftReferencesHtml(d) +
       `<div class="reviseform" role="group" aria-label="초안 다시 쓰기"><input id="instruction" type="text" autocomplete="off" maxlength="400" aria-label="수정 요청 (선택)" placeholder="수정 요청 (선택) · 예: 도입을 짧게">` +
-      `<button class="btn primary" type="button" data-action="revise">다시 쓰기</button></div>` +
+      `<button class="btn primary" type="button" data-action="revise"${previousSource ? " disabled" : ""}>다시 쓰기</button></div>` +
       `<p class="meta">원문 전체와 저장된 최신 작성 설정(평가 기준표·스타일)을 사용합니다. 요청을 비우면 새로 씁니다. 결과는 새 버전으로 덧붙입니다.</p>` +
       `<div class="sect-h">버전 ${revs.length}</div>` +
       revs
@@ -306,14 +339,17 @@
     box.innerHTML =
       `<p class="meta">${info.total}개 · ${info.page} / ${info.pages}페이지</p>` +
       (info.items
-        .map(
-          (p) =>
-            `<div class="lentry"><span class="lid">${esc(kst(p.published_at))}</span><strong>${esc(p.title)}</strong>` +
+        .map((p) => {
+          const draft = data.drafts.find((r) => r.draft.draft_id === p.draft_id);
+          const material = draft && data.materials.find((m) => m.id === draft.draft.material_id);
+          const previousSource = material && M.draftFromPreviousSource(material, p.draft_id);
+          return `<div class="lentry"><span class="lid">${esc(kst(p.published_at))}</span><strong>${esc(p.title)}</strong>` +
+            (previousSource ? `<span class="flag tone-mute">이전 원문 기준</span>` : "") +
             `<p>${esc(p.summary || p.target || "")}</p><div class="btnrow">` +
             (isHttp(p.url) ? `<a class="btn" href="${esc(p.url)}">발행한 글 보기</a>` : "") +
             (p.draft_id ? `<button class="btn" type="button" data-open-draft="${esc(p.draft_id)}">초안 열기</button>` : "") +
-            `</div></div>`,
-        )
+            `</div></div>`;
+        })
         .join("") || `<div class="empty">${state.pubQuery ? "검색 결과가 없습니다." : "아직 이 앱에서 발행한 글이 없습니다."}</div>`) +
       `<div class="btnrow"><button class="btn" type="button" data-list-page="pub" data-page="${info.page - 1}"${info.page <= 1 ? " disabled" : ""}>이전</button>` +
       `<button class="btn" type="button" data-list-page="pub" data-page="${info.page + 1}"${info.page >= info.pages ? " disabled" : ""}>다음</button></div>`;
@@ -395,6 +431,28 @@
 
   const value = (id) => ($(id) || {}).value || "";
 
+  function jobProgress(job) {
+    if (state.view !== "detail" || state.detailId !== job.material_id) return;
+    const box = $("jobBox");
+    if (box) box.outerHTML = panels.jobPanelHtml(job);
+  }
+
+  async function followJob(id, started, doneMessage) {
+    await render();
+    started.promise
+      .then((result) => {
+        if (result && result.blocked) {
+          toast(result.message, true);
+          if (result.existing_id && result.existing_id !== id) return load().then(() => go({ type: "openMaterial", id: result.existing_id, materials: data.materials }));
+        } else toast(doneMessage);
+        return render();
+      })
+      .catch((e) => {
+        toast(e.message || String(e), true);
+        return render();
+      });
+  }
+
   const actions = {
     add: async () => {
       let out;
@@ -424,26 +482,23 @@
     back: () => window.CCAApp.back(),
     analyze: async () => {
       const id = state.detailId;
-      const started = await wf.startAnalysis(id, {
-        onProgress: (job) => {
-          if (state.view !== "detail" || state.detailId !== job.material_id) return;
-          const box = $("jobBox");
-          if (box) box.outerHTML = panels.jobPanelHtml(job);
-        },
-      });
+      await followJob(id, await wf.startAnalysis(id, { onProgress: jobProgress }), "분석을 저장했습니다");
+    },
+    "replace-source": async () => {
+      const id = state.detailId;
+      if (!$("confirm-replace").checked) return toast("원문 교체 확인란을 먼저 체크해 주세요", true);
+      const body = value("replace-body");
+      const started = await wf.replaceSource(id, body, { confirm: true, onProgress: jobProgress });
+      await followJob(id, started, "새 원문으로 바꿨습니다 · 방향을 다시 골라 주세요");
+    },
+    "force-adopt": async () => {
+      const id = state.detailId;
+      const m = await call("materials.get", { id });
+      const changed = M.liveDecisions(m).pendingInvalidation;
+      if (changed && !window.confirm("원문이 바뀐 글감입니다. 바뀐 원문을 확인했고, 그 원문으로 직접 고를까요?")) return;
+      await wf.forceAdopt(id, { confirmSourceChange: changed });
+      toast("직접 골랐습니다 · 원문에서 방향 3개와 질문 3개를 열었습니다");
       await render();
-      started.promise
-        .then((result) => {
-          if (result && result.blocked) {
-            toast(result.message, true);
-            if (result.existing_id && result.existing_id !== id) return load().then(() => go({ type: "openMaterial", id: result.existing_id, materials: data.materials }));
-          } else toast("분석을 저장했습니다");
-          return render();
-        })
-        .catch((e) => {
-          toast(e.message || String(e), true);
-          return render();
-        });
     },
     "cancel-analysis": async (btn) => {
       toast(wf.cancelAnalysis(btn.dataset.value));
@@ -695,6 +750,9 @@
     } else if (ev.target.dataset && ev.target.dataset.enrichInput && state.detailId) {
       ui.enrichInputs[state.detailId] = ui.enrichInputs[state.detailId] || {};
       ui.enrichInputs[state.detailId][ev.target.dataset.enrichInput] = ev.target.value;
+    } else if (ev.target.id === "confirm-replace") {
+      const btn = document.querySelector('[data-action="replace-source"]');
+      if (btn) btn.disabled = !ev.target.checked;
     } else if (ev.target.id === "confirm-publish") {
       const btn = document.querySelector('[data-action="publish"]');
       if (btn) btn.disabled = !ev.target.checked;

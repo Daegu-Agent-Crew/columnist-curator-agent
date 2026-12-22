@@ -220,9 +220,13 @@
      */
     async function startAnalysis(id, opts) {
       const onProgress = opts && opts.onProgress;
-      const m = await getMaterial(id);
+      const stored = await getMaterial(id);
+      const replace = opts && opts.replaceBody !== undefined;
+      // 원문 교체는 저장된 글감을 건드리지 않고 새 본문으로만 분석한다. 성공해야 한 번에 바꾼다.
+      const m = replace ? Object.assign({}, stored, { body: opts.replaceBody, truncated: false }) : stored;
       const env = await settingsSnapshot();
-      if (m.status === "drafted") throw new Error("채택한 자료입니다. 다시 분석하려면 채택을 되돌려 주세요.");
+      if (!replace && m.status === "drafted") throw new Error("채택한 자료입니다. 다시 분석하려면 채택을 되돌려 주세요.");
+      if (!replace && M.forcedDecision(m)) throw new Error("직접 고른 자료입니다. 다시 분석하려면 직접 고르기를 되돌려 주세요.");
       M.sourceChunks(m.body); // 비었거나 120,000자를 넘으면 여기서 멈춘다(잘라서 분석하지 않음)
       const block = M.blockedReason(m, env.materials, env.snap, env.ctx, env.pubs);
       if (block) {
@@ -243,7 +247,7 @@
         throw new Error("자료 분석이 진행 중입니다. 완료 후 다시 시도해 주세요.");
       }
       const chunks = M.sourceChunks(m.body);
-      const job = { id: newId(), materialId: id, status: "running", progress: "전체 원문을 구간별로 읽을 준비를 하고 있습니다", cancelled: false, sourceHash, started: clock(), read: 0, total: chunks.length, onProgress };
+      const job = { id: newId(), materialId: id, status: "running", progress: "전체 원문을 구간별로 읽을 준비를 하고 있습니다", cancelled: false, sourceHash, started: clock(), read: 0, total: chunks.length, onProgress, replaceFrom: replace ? stored : null };
       jobs.set(job.id, job);
       const promise = runAnalysis(job, m, env, chunks);
       promise.catch(() => {});
@@ -256,7 +260,7 @@
       const trace = {
         engine: "android-chunked-gemini", version: M.VERSION, deep_agents: false,
         source_sha256: job.sourceHash, source_chars: String(m.body).length, chunk_size: M.CHUNK_SIZE, chunks_total: chunks.length,
-        tool_calls: receipts, context: ctx, mode: "live",
+        tool_calls: receipts, context: ctx, mode: "live", replace_source: !!job.replaceFrom,
         collection_note: m.truncated ? "수집 단계에서 120,000자 이후를 저장하지 않았습니다." : "",
       };
       const update = (message) => {
@@ -338,14 +342,34 @@
           analysis_runs: [job.id].concat(latest.analysis_runs || []).slice(0, 20),
           analysis_meta: { model: trace.model, at: now(), chars: String(m.body).length, engine: trace.engine, chunks: chunks.length, chunks_read: trace.chunks_read.length },
           selection_criteria_ids: ctx.selection_criteria_ids,
-          status: analysis.decision === "ADOPT" ? "analyzed" : "silent",
         });
+        if (job.replaceFrom) {
+          const prevBody = String(latest.body || "");
+          const drafts = ((await call("drafts.list")) || []).filter((d) => d.material_id === latest.id);
+          Object.assign(updated, {
+            body: m.body,
+            truncated: false,
+            chosen_angle: null,
+            decisions: (latest.decisions || []).concat([{
+              action: "invalidate", at: now(), run_id: job.id, reason: "원문이 변경되어 이전 승인을 해제했습니다.",
+              diff: [`원문 ${prevBody.length.toLocaleString("en-US")}자 → ${String(m.body).length.toLocaleString("en-US")}자`],
+              previous_source_sha256: core.sha256Hex(prevBody), source_sha256: job.sourceHash,
+              drafts_before: drafts.map((d) => d.draft_id),
+            }]),
+          });
+        }
+        updated.status = M.liveDecisions(updated).pendingInvalidation ? "invalidated" : analysis.decision === "ADOPT" ? "analyzed" : "silent";
         if (!latest.user_title && brief.title) updated.title = brief.title;
+        if (job.replaceFrom) updated.content_hash = core.contentHash(updated);
         const saved = await saveMaterial(updated, latest.updated_at);
-        await saveRun(job.id, saved, "completed", trace);
+        // 원문·승인 상태는 이미 저장됐다. 실행 기록 저장만 실패해도 성공한 교체를 실패로 알리면
+        // 사용자가 이전 원문이 남았다고 오해한다. 기록 실패는 별도 표시하고 결과는 유지한다.
+        let runSaved = true;
+        try { await saveRun(job.id, saved, "completed", trace); }
+        catch (_e) { runSaved = false; }
         job.status = "completed";
         job.result = { blocked: false, material: saved };
-        update("분석 완료");
+        update(runSaved ? "분석 완료" : "분석 완료 · 실행 기록 저장 실패");
         return saved;
       } catch (e) {
         const message = e instanceof M.MaterialAnalysisError ? e.message : `분석을 완료하지 못했습니다(${(e && e.message) || "오류"}). 기존 자료는 보존됩니다.`;
@@ -359,6 +383,20 @@
         }
         throw new M.MaterialAnalysisError(message, trace);
       }
+    }
+
+    /**
+     * 기존 글감의 원문을 바꾼다(원본 replace_source). 사용자가 명시적으로 확인해야 하고, 새 본문 전체 분석이
+     * 성공한 뒤에만 원문·분석·무효화 기록을 한 번에 저장한다. 실패·취소·충돌이면 이전 원문과 채택이 그대로 남는다.
+     */
+    async function replaceSource(id, body, opts) {
+      const o = opts || {};
+      if (o.confirm !== true) throw new Error("원문을 바꾸면 이전 채택·고른 방향이 해제됩니다. 확인란을 먼저 체크해 주세요.");
+      const text = String(body || "").trim();
+      if (!text) throw new Error("바꿀 원문을 붙여 넣어 주세요.");
+      const m = await getMaterial(id);
+      if (text === String(m.body || "").trim()) throw new Error("지금 원문과 같습니다. 바뀐 내용이 없어 분석하지 않았습니다.");
+      return startAnalysis(id, { onProgress: o.onProgress, replaceBody: text });
     }
 
     /** 기다렸다가 결과만 받는 간단한 경로(테스트·자동 흐름용). */
@@ -388,21 +426,34 @@
         const chosen = angles.find((a) => a.key === angleKey) || angles.find((a) => a.id === m.chosen_angle) || angles[0];
         rec.angle_key = angleKey || (chosen && chosen.key) || (s.angleStyles || [])[0] || "core_claim";
       }
+      if (action === "restore" && !M.liveDecisions(m).live.length) throw new Error("되돌릴 결정이 없습니다.");
       const decisions = (m.decisions || []).concat([rec]);
-      let status;
-      if (action === "restore") {
-        // restore 는 마지막 유효 결정을 취소한다 — 남은 결정이 상태를 정한다.
-        const stack = [];
-        for (const d of decisions) {
-          if (d.action === "restore") stack.pop();
-          else if (["adopt", "hold", "reject"].includes(d.action)) stack.push(d);
-        }
-        const last = stack[stack.length - 1];
-        if (last && last.action === "adopt") status = "drafted";
-        else if (last) status = statuses[last.action];
-        else status = m.analysis ? (m.analysis.decision.startsWith("SILENT") ? "silent" : "analyzed") : m.gate && !m.gate.proceed ? "filtered" : "new";
-      } else status = statuses[action];
+      // restore 는 마지막 유효 결정(직접 고르기 포함)을 취소한다 — 남은 결정이 상태를 정한다.
+      const status = action === "restore" ? M.statusFromDecisions({ analysis: m.analysis, gate: m.gate, decisions }) : statuses[action];
       return saveMaterial(Object.assign({}, m, { status, decisions }), m.updated_at);
+    }
+
+    /**
+     * 침묵 글감 직접 고르기(원본 force_adopt). 모델 없이 원문에서 각도 3개·질문 3개를 만들고 결정 이력에 남긴다.
+     * 원래 분석은 그대로 두고, 되돌리기(restore)로 취소한다. 원문이 바뀐 뒤라면 그 사실을 확인해야 한다.
+     */
+    async function forceAdopt(id, opts) {
+      const m = await getMaterial(id);
+      if (M.forcedDecision(m)) return m;
+      const { live, pendingInvalidation } = M.liveDecisions(m);
+      const verdict = m.analysis ? String(m.analysis.decision || "") : m.gate && !m.gate.proceed ? String(m.gate.verdict || "SILENT_CONSTITUTION") : "";
+      const silent = verdict.startsWith("SILENT") || (m.gate && !m.gate.proceed && !m.analysis);
+      if (!silent || live.length) throw new Error("침묵(보류 판정) 상태의 글만 직접 고를 수 있습니다.");
+      if (pendingInvalidation && !(opts && opts.confirmSourceChange === true)) {
+        throw new Error("원문이 바뀌었습니다. 바뀐 원문을 확인했다고 표시한 뒤 직접 고르세요.");
+      }
+      const s = await settings();
+      const rec = {
+        action: "force", at: now(), reason: "임의 선별", from_verdict: verdict || "SILENT", enrich: "derived",
+        pack: M.deriveForcedPack(m, s), source_sha256: core.sha256Hex(String(m.body || "")),
+      };
+      if (pendingInvalidation) rec.acknowledged_source_change = true;
+      return saveMaterial(Object.assign({}, m, { status: "analyzed", chosen_angle: 1, decisions: (m.decisions || []).concat([rec]) }), m.updated_at);
     }
 
     // ---------------------------------------------------------------- 초안(평가 기준·스타일 검토)
@@ -469,7 +520,7 @@
       const note = String((opts && opts.note) || "").trim().slice(0, 300);
       const angleId = opts && opts.angleId;
       const s = await settings();
-      const m = await getMaterial(id);
+      const m = M.viewMaterial(await getMaterial(id));
       if (!m.analysis && !note) throw new Error("먼저 자료를 분석하거나 내 방향을 적어 주세요");
       const angle = core.findAngle(m.analysis, angleId);
       const prompt = (await draftPrompt(m, angleId, note, s, writingSupplements(m))) + "\n\n" + R.styleWritingPrompt(s.rubric);
@@ -510,6 +561,9 @@
       const d = await getDraft(draftId);
       const m = await call("materials.get", { id: d.material_id });
       if (!m || !String(m.body || "").trim()) throw new Error("원자료가 없습니다. 글감에서 원문을 먼저 가져와 주세요.");
+      if (M.draftFromPreviousSource(m, draftId)) {
+        throw new Error("이 초안은 교체 전 원문을 기준으로 작성됐습니다. 현재 원문으로 새 초안을 만든 뒤 다시 써 주세요.");
+      }
       let extra = [];
       let enrichmentVersion = null;
       if (opts && opts.enrichmentId) {
@@ -828,7 +882,7 @@
 
     return {
       settings, saveSettings, rubricAction, addMaterial,
-      startAnalysis, analyze, cancelAnalysis, jobFor, getRun,
+      startAnalysis, analyze, replaceSource, forceAdopt, cancelAnalysis, jobFor, getRun,
       decide, createDraft, revise, restore, setDisplay, decoratedDraft,
       getEnrichment, sendEnrichment, applyEnrichment, enrichDraft,
       sourcesView, toggleSource, addSource, removeSource, collectNow,

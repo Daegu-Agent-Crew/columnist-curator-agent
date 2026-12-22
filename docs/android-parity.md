@@ -1,6 +1,6 @@
 # Android ↔ mini_app 기능 대조표
 
-결론: 원본 미니앱의 핵심 흐름(글감 추가·수집 → 전체 원문 구간 분석 → 방향 채택 → 초안·다시 쓰기·복원 → 자료 보강 → 발행)은 Android 단독 앱에서 동작합니다. 다만 **완전 동일은 아닙니다.** Deep Agents 그래프 자체, 예약 수집, 임의 선별, 원문 교체·승인 무효화 등은 아래 「남은 차이」에 적었습니다.
+결론: 원본 미니앱의 핵심 흐름(글감 추가·수집 → 전체 원문 구간 분석 → 방향 채택 → 초안·다시 쓰기·복원 → 자료 보강 → 발행)은 Android 단독 앱에서 동작합니다. 다만 **완전 동일은 아닙니다.** Deep Agents 그래프 자체, 예약 수집, 직접 고르기의 AI 보강 등은 아래 「남은 차이」에 적었습니다.
 
 - 기준: `origin/main` @ ef4d416(2026-12-22 확인, 이 브랜치 이후 상류 변경 없음). 원본 경로는 저장소 루트 기준.
 - Android 경로 약어: `web/` = `android/app/src/main/assets/web/`, `kt/` = `android/app/src/main/java/com/daegu/curator/`, `js-test/` = `android/app/src/test/js/`, `kt-test/` = `android/app/src/test/java/com/daegu/curator/`.
@@ -49,7 +49,11 @@
 | 출처 켜기·끄기, 출처 추가·삭제 | `sources.py` set_enabled | `workflow.js` toggleSource·addSource·removeSource | N | 구현(원본은 켜기·끄기만, yaml 직접 편집) |
 | 마지막 수집 결과·중복이 있는 글감으로 이동 | `app.py` sources_view | `web/panels.js` sourcesHtml | N(panels), L2 | 구현 |
 | 수집 글감 `수집 자료 분석` 버튼 | `index.html` UNJUDGED | `web/app.js` renderDetail | L2 | 구현 |
-| 보류·앞으로 빼기·되돌리기(마지막 결정 취소) | `app.py` api_decide·compute_snapshot | `workflow.js` decide·`materials.js` computeSnapshot | N | 구현 |
+| 보류·앞으로 빼기·되돌리기(마지막 결정 취소) | `app.py` api_decide·compute_snapshot | `workflow.js` decide·`materials.js` computeSnapshot·liveDecisions·statusFromDecisions | N | 구현 — 되돌릴 결정이 없으면 거절(원본 nothing_to_undo) |
+| 원문 교체 → 이전 채택 무효화: 상세 `원문 바꾸기`에 새 본문 붙여넣기 + 확인란 체크해야 버튼 활성 → 같은 구간 분석을 새 본문으로 실행 → **성공 시에만** 원문·분석·`invalidate` 기록(글자 수 변화·이전 원문 해시·그 시점 초안 목록)을 한 번에 저장, 이전 채택·직접 고르기·고른 방향 해제 → `원문 바뀜 · 다시 확인`(필터 `원문 바뀜`) → 초안 쓰기·보류·직접 고르기로 다시 고르면 해제. 무효화 뒤 되돌리기는 이전 채택을 되살리지 않음 | `material_routes.py` material_start(replace_source)·worker invalidate, `app.py` compute_snapshot INVALIDATED, `index.html` warnHtml | `workflow.js` replaceSource·runAnalysis(replaceFrom), `materials.js` liveDecisions, `desk.js` statusOf, `app.js` replaceSourceHtml·invalidatedHtml | N(확인 없음·같은 본문·120,000자 초과는 모델 호출 없이 거절, 성공, 실패·취소·분석 중 글감 변경 시 이전 원문·채택 그대로), L2(확인 전 비활성·교체·표시·이전 초안 동일·다시 고르면 해제) | 구현 — 원본 화면에는 교체 입력이 없고 API만 있음. 실패·취소·충돌 시 실행 기록만 남음 |
+| 원문 교체 전 초안·발행 기록 보존·표시 | 원본은 초안을 건드리지 않음(표시 없음) | 교체 시점 `drafts_before`, `materials.js` draftFromPreviousSource, 글감·발행 목록의 `이전 원문 기준` 표시, 초안 화면 경고. 이전 초안 다시 쓰기는 새 원문과 섞이지 않도록 거절하고 새 초안 작성을 안내 | N(초안 내용 불변·옛 초안 수정 시 모델 호출 없음), L2(글감·초안 경고) | 구현 — 발행 목록 표시는 코드 검토만, 실브라우저 검사는 미실시 |
+| 침묵 글감 직접 고르기: `···` 메뉴 `직접 고르기` → 모델 없이 원문 문장으로 각도 3개·기본 질문 3개, 결정 이력에 팩·원래 판정·원문 해시 보존, 원래 분석은 그대로, `직접 고르기 되돌리기`로 취소, 직접 고른 글감은 다시 분석 거절 | `app.py` derive_forced_pack·force_adopt·undo, `index.html` renderDotsMenu | `materials.js` deriveForcedPack·viewMaterial, `workflow.js` forceAdopt, `app.js` dotsMenuHtml | N(원본 `derive_forced_pack`을 한 번 실행해 얻은 값을 테스트에 고정해 대조: 모르는 각도 키·짧은 문장 제외·110자 자르기 · 모델 호출 0·초안에 고른 각도 사용·되돌리기·침묵 아닌 글 거절), L2(방향 3개·질문 3개·모델 호출 없음·되돌리기) | 구현 — 원본의 선택적 Gemini 보강(`enrich`)은 없음(항상 `derived`) |
+| 원문이 바뀐 침묵 글감 직접 고르기는 바뀐 원문 확인 필요(화면 확인창, API는 `confirmSourceChange`) | — (원본은 확인 없이 허용) | `workflow.js` forceAdopt | N | 구현 — 기록에 `acknowledged_source_change` |
 | 같은 각도 반복 거절(보류 2회·영구 1회) → 편집 지침 승격·허용 방향에서 제외 | `app.py` PROMOTION_THRESHOLD·directive_text | `materials.js` computeSnapshot·directiveText | N(pipeline: 모델 문맥·초안 프롬프트 반영) | 구현 |
 | 제외 키워드 → 새 제안 안 만듦 | `app.py` rejected_keywords | 설정 `제외 키워드`·`materials.js` blockedReason | N | 구현 |
 
@@ -110,18 +114,18 @@
 1. **Deep Agents 미사용.** 기기에서 `deepagents`·`pydantic-core` 등을 실행할 수 없어, 모델이 도구를 골라 부르는 그래프 대신 코드가 모든 구간을 순서대로 넘깁니다(구간당 1회 이하 재시도, 종합 1회 재시도). 전체 구간 읽기 검증·수신 기록·취소·결과 검증의 사용자 의미는 유지했지만 같은 엔진은 아닙니다. 실행 기록에 `deep_agents: false`로 표시합니다.
 2. 유사도 게이트는 `mini_app/app.py` 사본을 옮겼습니다. `src/agent/similarity.py`에만 있는 BM25 가산·짧은 문자열(6자 미만) 예외·태그 소문자화와 2차 LLM 경계 대조는 원본 미니앱도 쓰지 않아 옮기지 않았습니다. 경계 후보는 계산만 하고 화면에 보이지 않습니다.
 3. **예약 수집**(GitHub Actions 07:00) 없음. `지금 가져오기`만 있습니다. 수집 단계의 AI 판정(`--ai`)도 없습니다.
-4. **임의 선별**(침묵 글감 강제 채택·각도 생성) 없음. 대신 `내 방향 쓰기`로 초안을 쓸 수 있습니다.
-5. **원문 교체 → 이전 승인 무효화**(`replace_source`, 필터 `원문 바뀜`) 없음. 필터 항목만 있고 해당 상태를 만들지 않습니다.
+4. **직접 고르기의 AI 보강**(`enrich_forced_pack`) 없음. 각도·질문은 항상 원문 문장으로 만든 기본값입니다.
+5. 원문 교체는 붙여넣은 본문만 받습니다(URL 다시 가져오기 없음). 이전 원문 기준 초안은 새 원문과 섞이지 않도록 다시 쓰기를 막고 새 초안을 요구합니다. 교체 분석 중 앱을 재시작하면 교체는 일어나지 않습니다.
 6. 프리셋 마법사·자연어 지침 해석(`parse_brief_rules`) 없음. 설정 값을 직접 입력합니다.
 7. 로컬 git push 발행 없음. 백업 가져오기는 덧붙이기만 하며 기존 항목을 백업으로 되돌리는 복원(덮어쓰기)은 없습니다.
 8. 분석 중 앱을 재시작하면 작업은 사라집니다(원본과 같음). 취소는 진행 중인 모델 응답이 돌아온 뒤 적용됩니다(원본과 같음).
 9. 수집 단계에서 120,000자를 넘는 페이지는 앞부분만 저장하고 분석 결과의 한계에 표시합니다(원본은 분석 자체를 거절).
 10. YouTube `youtube-transcript-api`·오디오 STT 경로 없음. 최근 YouTube는 자막 요청에 추가 토큰을 요구하는 경우가 있어 실제 기기에서 자막 단계가 실패하고 영상 인식·붙여넣기로 넘어갈 수 있습니다(실네트워크 미검증).
 
-## 이번 작업의 실행 결과(2026-12-22, 로컬 · 유사도 게이트·백업 가져오기·본문 검색 추가 후)
+## 이번 작업의 실행 결과(2026-12-22, 로컬 · 원문 교체·직접 고르기 추가 후)
 
-- `node --test app/src/test/js/*.test.js` → 173개 통과(유사도 원본 대조 9개·분석 차단 흐름 2개 포함, Python이 있으면 기대값을 원본에서 다시 만들어 비교).
-- `bash scripts/jvm-unit.sh` → 순수 JVM 72개 통과, main 전체 Android 14 API 컴파일 검사 통과.
+- `node --test app/src/test/js/*.test.js` → 185개 통과(원문 교체·직접 고르기 12개 추가: `source-change.test.js`; 실행 기록 저장 실패 후 원문 교체 성공 보존 포함).
+- `bash scripts/jvm-unit.sh` → 순수 JVM 73개 통과(이번 변경은 Kotlin 없음), main 전체 Android 14 API 컴파일 검사 통과.
 - Robolectric `SqliteStoreTest`(본문 검색·가져오기 왕복/충돌 추가) → 로컬 jar에 Robolectric 실행기가 없어 임시 스텁으로 타입 검사만 통과, 실행은 CI 필요.
-- `scripts/web-e2e.mjs` → 33개 검사 통과(발행 기록 본문 검색·가져오기 거절/성공·가져온 글감 표시 추가). Termux에서는 playwright-core가 `android` 플랫폼을 거부해 `process.platform`을 `linux`로 보이게 하는 임시 preload(저장소 밖)로 실행했습니다.
+- `scripts/web-e2e.mjs` → 41개 검사 통과(원문 교체 5개·직접 고르기 3개 추가). 교체 실패·취소는 화면이 아니라 Node 흐름 테스트로만 검증했습니다. Termux에서는 playwright-core가 `android` 플랫폼을 거부해 `process.platform`을 `linux`로 보이게 하는 임시 preload(저장소 밖)로 실행했습니다.
 - Gradle 빌드·APK·에뮬레이터는 실행하지 못했습니다(로컬 Android SDK 없음). 실제 Gemini·GitHub 호출 없음.

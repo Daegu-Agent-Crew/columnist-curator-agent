@@ -244,6 +244,59 @@ try {
   await domClick('[data-tab="inbox"]');
   check("가져온 글감이 데스크에 보임", await waitText("가져온 글감"));
 
+  // 원문 교체: 채택·초안이 있는 첫 글감의 원문을 확인 후 바꾼다 → 다시 확인 표시, 이전 초안 보존
+  const repId = await db((d) => d.materials.find((m) => m.url === "https://news.example/a").id);
+  const draftBefore = await db((d, id) => JSON.stringify(d.drafts.filter((x) => x.material_id === id)), repId);
+  const NEW_BODY = "2025년 1월 같은 물류센터 37곳 중 20곳이 주간 분류까지 자동화했다. 노조 대표 이영희 씨는 \"야간 인력이 30% 줄었다\"고 말했다.";
+  await domClick('[data-action="back"]');
+  await domClick('[data-tab="inbox"]');
+  await page.waitForSelector(`[data-open-material="${repId}"]`, { state: "attached" });
+  await domClick(`[data-open-material="${repId}"]`);
+  await page.waitForSelector("#replace-body", { state: "attached" });
+  check("원문 교체 버튼은 확인 전 비활성", await page.evaluate(() => document.querySelector('[data-action="replace-source"]').disabled));
+  await domFill("#replace-body", NEW_BODY);
+  await domClick("#confirm-replace");
+  await domClick('[data-action="replace-source"]');
+  check("원문 교체 성공 → '원문 바뀜 · 다시 확인'", (await waitText("원문 바뀜 · 다시 확인")) && (await waitText("원문이 바뀌었습니다")));
+  check("교체 후 원문·무효화 기록 저장", await db((d, id) => {
+    const m = d.materials.find((x) => x.id === id);
+    return m.body.startsWith("2025년 1월") && m.status === "invalidated" && m.decisions.at(-1).action === "invalidate";
+  }, repId));
+  check("이전 초안 그대로·'이전 원문 기준' 표시", (await db((d, id) => JSON.stringify(d.drafts.filter((x) => x.material_id === id)), repId)) === draftBefore && (await text()).includes("이전 원문 기준"));
+  await settle();
+  await shot("06-source-replaced.png");
+  // 다시 고르기(초안 쓰기) 하면 다시 확인 상태가 풀린다
+  await domClick('[data-action="draft"]');
+  check("다시 고르면 다시 확인 해제", await page.waitForFunction((id) => window.__native().db.materials.find((m) => m.id === id).status === "drafted", repId, { timeout: 8000 }).then(() => true, () => false));
+
+  // 직접 고르기: 침묵 글감 → 모델 호출 없이 방향 3개·질문 3개, 되돌리기
+  await page.evaluate(() => window.__native().call("materials.save", { material: {
+    id: "M-silent", title: "침묵 글감", user_title: true, status: "silent", decisions: [],
+    body: "2024년 5월 대구 시내버스 노선 90개 중 15개가 개편됐다. 시민 박지훈 씨는 \"환승이 한 번 늘었다\"고 말했다. 시는 연말까지 만족도 조사를 한다고 밝혔다.",
+    analysis: { decision: "SILENT_CONSTITUTION", reason: "근거가 한 사람 증언뿐", summary: "노선 개편 보도", angles: [], facts: [], claims: [], questions: [] },
+  } }));
+  const geminiBefore = await page.evaluate(() => window.__native().gemini.log.length);
+  if (await page.evaluate(() => !document.getElementById("view-detail").hidden)) await domClick('[data-action="back"]');
+  await domClick('[data-tab="inbox"]');
+  await page.waitForSelector('[data-open-material="M-silent"]', { state: "attached" });
+  await domClick('[data-open-material="M-silent"]');
+  await page.waitForFunction(() => document.getElementById("detailBody").textContent.includes("직접 고르기"));
+  await domClick("#dotsBtn");
+  await domClick('[data-action="force-adopt"]');
+  check("직접 고르기 → 방향 3개·질문 3개", (await waitText("직접 고름")) && (await waitText("직접 고른 방향")) && (await page.evaluate(() => document.querySelectorAll('input[name="angle"][value]:not([value=""])').length === 3 && document.querySelectorAll(".questions li").length === 3)));
+  check("직접 고르기는 모델 호출 없음·이력 보존", (await page.evaluate(() => window.__native().gemini.log.length)) === geminiBefore && (await db((d) => {
+    const m = d.materials.find((x) => x.id === "M-silent");
+    return m.status === "analyzed" && m.analysis.decision === "SILENT_CONSTITUTION" && m.decisions.at(-1).action === "force" && m.decisions.at(-1).pack.angles.length === 3;
+  })));
+  await settle();
+  await shot("07-force-adopt.png");
+  await domClick("#dotsBtn");
+  await domClick('[data-action="decide"][data-value="restore"]');
+  check("직접 고르기 되돌리기 → 침묵", await page.waitForFunction(() => {
+    const m = window.__native().db.materials.find((x) => x.id === "M-silent");
+    return m.status === "silent" && m.decisions.map((d) => d.action).join(",") === "force,restore";
+  }, null, { timeout: 8000 }).then(() => true, () => false));
+
   // 다크 모드
   await page.emulateMedia({ colorScheme: "dark" });
   await domClick('[data-action="back"]');

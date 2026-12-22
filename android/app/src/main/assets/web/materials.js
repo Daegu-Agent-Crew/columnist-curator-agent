@@ -93,18 +93,101 @@
    * restore 는 같은 글감의 마지막 유효 결정을 취소한다. 같은 각도의 보류가 2회 이상이거나
    * 앞으로 빼기(영구)가 있으면 그 각도를 편집 지침으로 승격한다.
    */
+  const LIVE_ACTIONS = ["adopt", "hold", "reject", "force"];
+
+  /**
+   * 되돌리기(restore)를 반영한 유효 결정. 원문 교체(invalidate)는 이전 채택·직접 고르기를 끊는다 —
+   * 무효화 뒤 되돌리기가 이전 원문 기준의 채택을 되살리지 않는다(원본 compute_snapshot INVALIDATED).
+   * pendingInvalidation: 무효화 뒤 아직 사용자가 새로 고르지 않음.
+   */
+  function liveDecisions(m) {
+    let live = [];
+    let lastInvalidate = -1;
+    (m && m.decisions || []).forEach((d, i) => {
+      if (d.action === "restore") live.pop();
+      else if (d.action === "invalidate") {
+        live = live.filter((x) => x.d.action !== "adopt" && x.d.action !== "force");
+        lastInvalidate = i;
+      } else if (LIVE_ACTIONS.includes(d.action)) live.push({ d, i });
+    });
+    const pendingInvalidation = lastInvalidate >= 0 && !live.some((x) => x.i > lastInvalidate);
+    return { live: live.map((x) => x.d), pendingInvalidation };
+  }
+
+  function baseStatus(m) {
+    if (m.analysis) return String(m.analysis.decision || "").startsWith("SILENT") ? "silent" : "analyzed";
+    return m.gate && !m.gate.proceed ? "filtered" : "new";
+  }
+
+  /** 결정 이력이 정하는 글감 상태. */
+  function statusFromDecisions(m) {
+    const { live, pendingInvalidation } = liveDecisions(m);
+    if (pendingInvalidation) return "invalidated";
+    const last = live[live.length - 1];
+    if (!last) return baseStatus(m);
+    return { adopt: "drafted", force: "analyzed", hold: "held", reject: "rejected" }[last.action];
+  }
+
+  function forcedDecision(m) {
+    return liveDecisions(m).live.filter((d) => d.action === "force").pop() || null;
+  }
+
+  // ------------------------------------------------------------------ 직접 고르기(원본 derive_forced_pack)
+  const FORCED_DEFAULT_QUESTIONS = [
+    "원문에 나온 인물·기관·시기를 한 줄로 정리하면 무엇인가?",
+    "이 사건에서 숫자로 확인되는 것과 확인되지 않는 것은 각각 무엇인가?",
+    "이 주장에 가장 강하게 반대할 사람은 누구이고 무슨 근거를 댈까?",
+  ];
+
+  const cpLen = (s) => Array.from(s).length;
+
+  function bodySentences(body) {
+    const text = str(body).replace(/\s+/g, " ").trim();
+    if (!text) return [];
+    return text.split(/(?<=[.!?。])\s+/).map((p) => p.trim()).filter((p) => cpLen(p) >= 12);
+  }
+
+  /** 원문만으로 기본 각도 3개·질문 3개를 결정적으로 만든다. 모델 호출 없음. */
+  function deriveForcedPack(material, s) {
+    const sentences = bodySentences(material.body);
+    const keys = Object.keys(core.ANGLE_STYLES).concat(["core_claim"]);
+    const styles = ((s && s.angleStyles) || []).slice(0, 3);
+    while (styles.length < 3) styles.push(keys[styles.length]);
+    const angles = styles.map((key, i) => {
+      const seed = i < sentences.length ? sentences[i] : str(material.title);
+      const gist = cpLen(seed) <= 110 ? seed : Array.from(seed).slice(0, 108).join("").trimEnd() + "…";
+      return { id: i + 1, key: key in core.ANGLE_STYLES ? key : "core_claim", title: core.ANGLE_STYLES[key] || key, gist, derived: true };
+    });
+    return { angles, questions: FORCED_DEFAULT_QUESTIONS.slice() };
+  }
+
+  /** 화면·초안에 쓸 글감: 직접 고른 팩이 살아 있으면 원래 분석 위에 각도·질문만 얹는다(저장하지 않음). */
+  function viewMaterial(m) {
+    const rec = forcedDecision(m);
+    if (!rec) return m;
+    const base = m.analysis || { decision: (m.gate && m.gate.verdict) || "SILENT_CONSTITUTION", reason: (m.gate && m.gate.reason) || "", facts: [], claims: [] };
+    return Object.assign({}, m, {
+      analysis: Object.assign({}, base, { angles: rec.pack.angles, questions: rec.pack.questions, forced: { at: rec.at, from_verdict: rec.from_verdict, reason: rec.reason } }),
+    });
+  }
+
+  /** 이 초안이 원문 교체 전 원문으로 쓰였는가(교체 시점의 초안 목록으로 판정). */
+  function draftFromPreviousSource(m, draftId) {
+    return (m && m.decisions || []).some((d) => d.action === "invalidate" && (d.drafts_before || []).includes(draftId));
+  }
+
   function computeSnapshot(materials) {
     const approvals = {};
+    const forced = {};
+    const invalidated = [];
     let tempRejected = {};
     const rejectsByAngle = {};
     for (const m of materials || []) {
-      const live = [];
-      for (const d of m.decisions || []) {
-        if (d.action === "restore") live.pop();
-        else if (["adopt", "hold", "reject"].includes(d.action)) live.push(d);
-      }
+      const { live, pendingInvalidation } = liveDecisions(m);
+      if (pendingInvalidation) invalidated.push(m.id);
       for (const d of live) {
         if (d.action === "adopt") approvals[m.id] = { angle_id: d.angle, note: d.reason || "", at: d.at };
+        else if (d.action === "force") forced[m.id] = { at: d.at, from_verdict: d.from_verdict };
         else {
           const key = str(d.angle_key) || "unknown";
           (rejectsByAngle[key] = rejectsByAngle[key] || []).push(Object.assign({ event_id: m.id }, d));
@@ -122,7 +205,7 @@
     for (const key of Object.keys(rejectedAngles)) {
       tempRejected = Object.fromEntries(Object.entries(tempRejected).filter(([, v]) => v.angle_key !== key));
     }
-    return { approvals, temp_rejected: tempRejected, rejected_angles: rejectedAngles };
+    return { approvals, forced, invalidated, temp_rejected: tempRejected, rejected_angles: rejectedAngles };
   }
 
   function directiveText(rejectedAngles) {
@@ -540,7 +623,8 @@
 
   return {
     VERSION, CHUNK_SIZE, MAX_SOURCE_CHARS, BATCH_CHARS, KINDS, SOURCE_KINDS, MaterialAnalysisError,
-    sourceChunks, planBatches, quoteLocation, computeSnapshot, directiveText, rubricStateOf, effectiveSettings,
+    sourceChunks, planBatches, quoteLocation, computeSnapshot, directiveText,
+    liveDecisions, statusFromDecisions, forcedDecision, FORCED_DEFAULT_QUESTIONS, deriveForcedPack, viewMaterial, draftFromPreviousSource, rubricStateOf, effectiveSettings,
     editorialContext, blockedReason, readPrompt, normalizeReadResult, synthesisPrompt, validateBrief, briefToAnalysis,
     stableJson, signature,
     ENRICH_MAX_CHARS, MAX_CANDIDATES, MAX_SUPPLEMENTS, LABELS, emptyEnrichment, supplementPrompt, enrichmentInput,
