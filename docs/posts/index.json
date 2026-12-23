@@ -22,5 +22,13 @@
     "date": "2026-12-19",
     "angle": "2 · 성과 중심의 AI 도입 지표 재설계",
     "url": "https://daegu-agent-crew.github.io/columnist-curator-agent/posts/2026-12-19-ai-ai.html"
+  },
+  {
+    "draft_id": "D-d8140c9958d9",
+    "title": "Google Gemini의 성능 회복 비결: 10만 엔지니어의 실무 데이터와 학습 순환 체계",
+    "slug": "2026-12-24-google-gemini-10",
+    "date": "2026-12-24",
+    "angle": "실무 데이터 기반의 AI 학습 루프 구축",
+    "url": "https://daegu-agent-crew.github.io/columnist-curator-agent/posts/2026-12-24-google-gemini-10.html"
   }
 ]
