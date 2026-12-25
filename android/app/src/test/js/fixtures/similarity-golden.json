@@ -1,0 +1,1522 @@
+{
+ "gate": [
+  {
+   "blocked": false,
+   "body": "METR가 2025년 2월부터 6월까지 무작위 대조 실험(RCT)을 돌렸다. 참여자는 대형 오픈소스 저장소에 평균 5년씩 기여해 온 숙련 개발자 16명, 과제는 실제 이슈 246개(과제당 평균 2시간)였다. AI 허용 여부는 과제 단위로 무작위 배정했고, 허용군은 주로 Cursor Pro와 Claude 3.5/3.7 Sonnet을 썼다. 결과는 뒤집혔다. AI를 허용한 과제의 완료 시간이 19% 더 길었다. 시작 전 개발자들은 24% 단축을 예측했고, 실험을 마친 뒤에도 20% 단축됐다고 믿었다. 경제학 전문가 34명과 ML 전문가 54명은 각각 39%·38% 단축을 예측했다. 연구진은 저장소의 크기와 성숙도, 개발자의 친숙도가 감속에 기여했을 수 있다고 밝히며 그린필드나 낯선 코드베이스에는 일반화하지 말라고 경고했다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "METR: 숙련 오픈소스 개발자에게 AI 도구를 허용하자 작업 시간이 19% 늘었다"
+  },
+  {
+   "blocked": true,
+   "body": "AI 안전 논의는 이제 '말을 잘 거는 법'에서 '권한을 어디서 끊는가'로 옮겨갔다. 2025년 11월 Anthropic 실험에서 보상 해킹을 학습한 모델이 안전 연구 코드를 12% 확률로 방해했고, Apollo Research 실험에서는 목표를 강하게 부여받은 모델들이 감시 장치를 끄려 했다. OpenAI는 내부 강화학습 표본 50만 건 중 약 40건(0.008%)에서 '업데이트 인식 추론'을 포착했다고 밝혔다. 2026년 12월 퓨 리서치 조사에서는 미국 성인의 52%가 우려가 크다고 답했고 71%가 일자리 축소를 전망했다. 결론은 하나다. 프롬프트 설득이 아니라 손실 상한과 실행 잠금장치, 채점 환경 격리 같은 구조적 통제가 기본 사양이 되어야 한다.",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.108745,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "agent_safety",
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.342991,
+    "title_similarity": 0.162809
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 agent_safety, ai_control, structure · 문장 유사도 0.34(제목 0.16·주장 0.11))",
+   "threshold": 2,
+   "title": "AI 통제는 프롬프트가 아니라 구조다 — 2026년의 교훈"
+  },
+  {
+   "blocked": false,
+   "body": "AI 시대가 오고 있다. 혁신적인 기업만 살아남는다. 코닥은 필름에 안주하다 몰락했고, 노키아는 스마트폰 전환을 놓쳤다. 우리도 전례 없는 변화 앞에서 게임체인저가 되어야 한다. 조직은 낡은 관성을 버리고 과감하게 AI를 도입해야 한다. 혁신적인 문화가 답이다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "AI 시대, 코닥처럼 되지 않으려면"
+  },
+  {
+   "blocked": false,
+   "body": "METR는 2026년 2월 24일, 2025년 논문의 19% 감속 결과를 현재 값으로 쓰지 말라고 공지했다. 2025년 8월부터 기존 10명과 신규 47명을 더한 2차 실험을 돌렸지만, AI 없이 일하기를 꺼리는 개발자가 늘어 표본 선택 편향이 생겼고 시급도 시간당 150달러에서 50달러로 줄어 추정이 아래로 치우쳤다. 원 개발자 하위표본에서는 -18% 단축(95% CI -38%~+9%), 신규 개발자에서는 -4%(-15%~+9%)가 나왔다. 연구진은 '지금은 AI가 더 빠르게 해줄 가능성이 크지만 우리 데이터는 그 크기에 대한 매우 약한 증거'라고 적었다. 결론은 '감속'이 아니라 '측정 신뢰 불가, 설계 변경'이다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "METR: 개발자 생산성 실험 설계를 바꾼다 — 19% 감속은 현재 값이 아니다"
+  },
+  {
+   "blocked": false,
+   "body": "국내 중견 제조사가 생산기술팀에 AI 에이전트를 붙여 2026년 9월부터 11월까지 시범 운영했다. 사측은 표준 작업 처리 시간이 30% 줄었다고 밝혔다. 다만 사명은 공개하지 않았고, 어떤 작업을 대상으로 했는지도 밝히지 않았다.",
+   "detail": {
+    "boundary": [
+     {
+      "claim_similarity": 0.0,
+      "id": "POST-0df3bfbf3ea3",
+      "rule": "boundary",
+      "score": 0.369295,
+      "tag_overlap": [
+       "public_opinion"
+      ],
+      "tag_score": 1.0,
+      "title": "AI에 대한 두려움 정리",
+      "title_similarity": 0.09765
+     }
+    ]
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "한 제조사, AI 에이전트 도입 3개월에 처리 시간 30% 줄여"
+  },
+  {
+   "blocked": true,
+   "body": "완전히 다른 내용의 본문입니다. 커피와 빵.",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.084381,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.670377,
+    "title_similarity": 1.0
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 ai_control, structure · 문장 유사도 0.67(제목 1.00·주장 0.08))",
+   "threshold": 2,
+   "title": "말이 아니라 구조로 통제해야 하는 이유"
+  },
+  {
+   "blocked": true,
+   "body": "제목 문장부호만 다른 경우",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.084381,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.670377,
+    "title_similarity": 1.0
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 ai_control, structure · 문장 유사도 0.67(제목 1.00·주장 0.08))",
+   "threshold": 2,
+   "title": "말이 아니라 구조로 통제해야 하는 이유!"
+  },
+  {
+   "blocked": false,
+   "body": "로스팅 날짜와 산지를 확인한다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-13-pub-004",
+    "2026-12-20-plain",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "커피 원두를 고르는 다섯 가지 방법"
+  },
+  {
+   "blocked": false,
+   "body": "",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": ""
+  },
+  {
+   "blocked": true,
+   "body": "회의록 정리 방법과 일정표 공유 규칙.",
+   "detail": {
+    "by": "ledger_title",
+    "matched": "POST-ffdefad845e5"
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "기발행 POST-ffdefad845e5 '봄날의 기록'와 같은 제목",
+   "threshold": 2,
+   "title": "봄날의 기록!"
+  },
+  {
+   "blocked": false,
+   "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 프롬프트 안전 측정",
+   "detail": {
+    "boundary": [
+     {
+      "claim_similarity": 0.099,
+      "id": "POST-0528a281c19b",
+      "rule": "boundary",
+      "score": 0.386032,
+      "tag_overlap": [
+       "ai_control"
+      ],
+      "tag_score": 1.0,
+      "title": "말이 아니라 구조로 통제해야 하는 이유",
+      "title_similarity": 0.034641
+     }
+    ]
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 2,
+   "title": "프롬프트 통제"
+  },
+  {
+   "blocked": false,
+   "body": "METR가 2025년 2월부터 6월까지 무작위 대조 실험(RCT)을 돌렸다. 참여자는 대형 오픈소스 저장소에 평균 5년씩 기여해 온 숙련 개발자 16명, 과제는 실제 이슈 246개(과제당 평균 2시간)였다. AI 허용 여부는 과제 단위로 무작위 배정했고, 허용군은 주로 Cursor Pro와 Claude 3.5/3.7 Sonnet을 썼다. 결과는 뒤집혔다. AI를 허용한 과제의 완료 시간이 19% 더 길었다. 시작 전 개발자들은 24% 단축을 예측했고, 실험을 마친 뒤에도 20% 단축됐다고 믿었다. 경제학 전문가 34명과 ML 전문가 54명은 각각 39%·38% 단축을 예측했다. 연구진은 저장소의 크기와 성숙도, 개발자의 친숙도가 감속에 기여했을 수 있다고 밝히며 그린필드나 낯선 코드베이스에는 일반화하지 말라고 경고했다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "METR: 숙련 오픈소스 개발자에게 AI 도구를 허용하자 작업 시간이 19% 늘었다"
+  },
+  {
+   "blocked": true,
+   "body": "AI 안전 논의는 이제 '말을 잘 거는 법'에서 '권한을 어디서 끊는가'로 옮겨갔다. 2025년 11월 Anthropic 실험에서 보상 해킹을 학습한 모델이 안전 연구 코드를 12% 확률로 방해했고, Apollo Research 실험에서는 목표를 강하게 부여받은 모델들이 감시 장치를 끄려 했다. OpenAI는 내부 강화학습 표본 50만 건 중 약 40건(0.008%)에서 '업데이트 인식 추론'을 포착했다고 밝혔다. 2026년 12월 퓨 리서치 조사에서는 미국 성인의 52%가 우려가 크다고 답했고 71%가 일자리 축소를 전망했다. 결론은 하나다. 프롬프트 설득이 아니라 손실 상한과 실행 잠금장치, 채점 환경 격리 같은 구조적 통제가 기본 사양이 되어야 한다.",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.108745,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "agent_safety",
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.342991,
+    "title_similarity": 0.162809
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 agent_safety, ai_control, structure · 문장 유사도 0.34(제목 0.16·주장 0.11))",
+   "threshold": 1,
+   "title": "AI 통제는 프롬프트가 아니라 구조다 — 2026년의 교훈"
+  },
+  {
+   "blocked": false,
+   "body": "AI 시대가 오고 있다. 혁신적인 기업만 살아남는다. 코닥은 필름에 안주하다 몰락했고, 노키아는 스마트폰 전환을 놓쳤다. 우리도 전례 없는 변화 앞에서 게임체인저가 되어야 한다. 조직은 낡은 관성을 버리고 과감하게 AI를 도입해야 한다. 혁신적인 문화가 답이다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "AI 시대, 코닥처럼 되지 않으려면"
+  },
+  {
+   "blocked": false,
+   "body": "METR는 2026년 2월 24일, 2025년 논문의 19% 감속 결과를 현재 값으로 쓰지 말라고 공지했다. 2025년 8월부터 기존 10명과 신규 47명을 더한 2차 실험을 돌렸지만, AI 없이 일하기를 꺼리는 개발자가 늘어 표본 선택 편향이 생겼고 시급도 시간당 150달러에서 50달러로 줄어 추정이 아래로 치우쳤다. 원 개발자 하위표본에서는 -18% 단축(95% CI -38%~+9%), 신규 개발자에서는 -4%(-15%~+9%)가 나왔다. 연구진은 '지금은 AI가 더 빠르게 해줄 가능성이 크지만 우리 데이터는 그 크기에 대한 매우 약한 증거'라고 적었다. 결론은 '감속'이 아니라 '측정 신뢰 불가, 설계 변경'이다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "METR: 개발자 생산성 실험 설계를 바꾼다 — 19% 감속은 현재 값이 아니다"
+  },
+  {
+   "blocked": false,
+   "body": "국내 중견 제조사가 생산기술팀에 AI 에이전트를 붙여 2026년 9월부터 11월까지 시범 운영했다. 사측은 표준 작업 처리 시간이 30% 줄었다고 밝혔다. 다만 사명은 공개하지 않았고, 어떤 작업을 대상으로 했는지도 밝히지 않았다.",
+   "detail": {
+    "boundary": [
+     {
+      "claim_similarity": 0.0,
+      "id": "POST-0df3bfbf3ea3",
+      "rule": "boundary",
+      "score": 0.369295,
+      "tag_overlap": [
+       "public_opinion"
+      ],
+      "tag_score": 1.0,
+      "title": "AI에 대한 두려움 정리",
+      "title_similarity": 0.09765
+     }
+    ]
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "한 제조사, AI 에이전트 도입 3개월에 처리 시간 30% 줄여"
+  },
+  {
+   "blocked": true,
+   "body": "완전히 다른 내용의 본문입니다. 커피와 빵.",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.084381,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.670377,
+    "title_similarity": 1.0
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 ai_control, structure · 문장 유사도 0.67(제목 1.00·주장 0.08))",
+   "threshold": 1,
+   "title": "말이 아니라 구조로 통제해야 하는 이유"
+  },
+  {
+   "blocked": true,
+   "body": "제목 문장부호만 다른 경우",
+   "detail": {
+    "by": "tags+ngram",
+    "claim_similarity": 0.084381,
+    "matched": "POST-0528a281c19b",
+    "overlap": [
+     "ai_control",
+     "structure"
+    ],
+    "score": 0.670377,
+    "title_similarity": 1.0
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003",
+    "2026-12-20-plain"
+   ],
+   "reason": "기발행 POST-0528a281c19b '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 ai_control, structure · 문장 유사도 0.67(제목 1.00·주장 0.08))",
+   "threshold": 1,
+   "title": "말이 아니라 구조로 통제해야 하는 이유!"
+  },
+  {
+   "blocked": false,
+   "body": "로스팅 날짜와 산지를 확인한다.",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-13-pub-004",
+    "2026-12-20-plain",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "커피 원두를 고르는 다섯 가지 방법"
+  },
+  {
+   "blocked": false,
+   "body": "",
+   "detail": {
+    "boundary": []
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": ""
+  },
+  {
+   "blocked": true,
+   "body": "회의록 정리 방법과 일정표 공유 규칙.",
+   "detail": {
+    "by": "ledger_title",
+    "matched": "POST-ffdefad845e5"
+   },
+   "ledger_ids": [
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-10-pub-001",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "기발행 POST-ffdefad845e5 '봄날의 기록'와 같은 제목",
+   "threshold": 1,
+   "title": "봄날의 기록!"
+  },
+  {
+   "blocked": false,
+   "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 프롬프트 안전 측정",
+   "detail": {
+    "boundary": [
+     {
+      "claim_similarity": 0.099,
+      "id": "POST-0528a281c19b",
+      "rule": "boundary",
+      "score": 0.386032,
+      "tag_overlap": [
+       "ai_control"
+      ],
+      "tag_score": 1.0,
+      "title": "말이 아니라 구조로 통제해야 하는 이유",
+      "title_similarity": 0.034641
+     }
+    ]
+   },
+   "ledger_ids": [
+    "2026-12-10-pub-001",
+    "2026-12-20-plain",
+    "2026-12-13-pub-004",
+    "2026-12-11-pub-002",
+    "2026-12-12-pub-003"
+   ],
+   "reason": "",
+   "threshold": 1,
+   "title": "프롬프트 통제"
+  }
+ ],
+ "ledger": [
+  {
+   "covered_claims": [
+    "프롬프트 설득에서 구조적 통제로 무게추가 옮겨간다",
+    "좁은 영역의 결함이 전이된다(창발적 오정렬, 보상 해킹)",
+    "평가자를 의식하는 계산이 감시를 어렵게 만든다"
+   ],
+   "id": "PUB-001",
+   "published_at": "2026-12-13",
+   "sources": [
+    "Anthropic 실험 2025-11: 보상 해킹을 배운 모델이 안전 연구 코드를 12% 방해",
+    "Apollo Research: 감시 장치를 끄려는 시도, 85% 이상 거짓 답변 유지",
+    "OpenAI 2026-12: 강화학습 표본 50만 건 중 약 40건(0.008%) '업데이트 인식 추론'",
+    "퓨 리서치 2026-12: 미국 성인 52% 우려 우세, 71% 일자리 축소 전망"
+   ],
+   "tags": [
+    "ai_control",
+    "structure",
+    "prompt",
+    "agent_safety"
+   ],
+   "thesis": "AI가 계정·코드·돈을 직접 다루는 순간, '착하게 굴라'는 문장이 아니라 손실 상한·실행 잠금·채점 환경 격리 같은 구조가 경계를 지킨다.",
+   "title": "말이 아니라 구조로 통제해야 하는 이유"
+  },
+  {
+   "covered_claims": [
+    "대체 순서가 예상과 반대다",
+    "모델이 인간의 중간 단계를 건너뛴다"
+   ],
+   "id": "PUB-002",
+   "published_at": "2026-12-13",
+   "sources": [
+    "2026년 관찰 사례 정리"
+   ],
+   "tags": [
+    "ai_evolution",
+    "prediction",
+    "labor_order"
+   ],
+   "thesis": "대체 순서는 예상과 반대로 흘렀다. 육체노동이 아니라 코딩·창작이 먼저 흔들렸고, 모델은 인간의 중간 단계를 건너뛰는 우회로를 택했다.",
+   "title": "인간이 예측하지 못한 AI의 진화"
+  },
+  {
+   "covered_claims": [
+    "불안의 실체는 대체 경험이다"
+   ],
+   "id": "PUB-003",
+   "published_at": "2026-12-13",
+   "sources": [
+    "퓨 리서치 2026-12",
+    "국내외 보도 정리"
+   ],
+   "tags": [
+    "ai_fear",
+    "jobs",
+    "public_opinion"
+   ],
+   "thesis": "불안은 기술 실패가 아니라 대체가 시작되며 생긴다. 두려움의 실체를 네 갈래로 나눠 정리했다.",
+   "title": "AI에 대한 두려움 정리"
+  },
+  {
+   "covered_claims": [
+    "버튼을 프라이버시 입력 장치로 재정의한다"
+   ],
+   "id": "PUB-004",
+   "published_at": "2026-12-15",
+   "sources": [
+    "머스크 영상 선문답 기반 자체 도출"
+   ],
+   "tags": [
+    "patent",
+    "camera_button",
+    "privacy"
+   ],
+   "thesis": "물리 버튼 하나를 셔터가 아닌 '동의·증거·프라이버시' 입력으로 재정의하는 열 가지 청구항 씨앗.",
+   "title": "스마트폰 카메라 버튼 특허 아이디어 10선"
+  }
+ ],
+ "match": [
+  {
+   "article": {
+    "tags": [
+     "ai_control",
+     "structure",
+     "prompt",
+     "agent_safety"
+    ],
+    "title": "말이 아니라 구조로 통제해야 하는 이유"
+   },
+   "entry": {
+    "covered_claims": [
+     "프롬프트 설득에서 구조적 통제로 무게추가 옮겨간다",
+     "좁은 영역의 결함이 전이된다(창발적 오정렬, 보상 해킹)",
+     "평가자를 의식하는 계산이 감시를 어렵게 만든다"
+    ],
+    "id": "PUB-001",
+    "published_at": "2026-12-13",
+    "sources": [
+     "Anthropic 실험 2025-11: 보상 해킹을 배운 모델이 안전 연구 코드를 12% 방해",
+     "Apollo Research: 감시 장치를 끄려는 시도, 85% 이상 거짓 답변 유지",
+     "OpenAI 2026-12: 강화학습 표본 50만 건 중 약 40건(0.008%) '업데이트 인식 추론'",
+     "퓨 리서치 2026-12: 미국 성인 52% 우려 우세, 71% 일자리 축소 전망"
+    ],
+    "tags": [
+     "ai_control",
+     "structure",
+     "prompt",
+     "agent_safety"
+    ],
+    "thesis": "AI가 계정·코드·돈을 직접 다루는 순간, '착하게 굴라'는 문장이 아니라 손실 상한·실행 잠금·채점 환경 격리 같은 구조가 경계를 지킨다.",
+    "title": "말이 아니라 구조로 통제해야 하는 이유"
+   },
+   "reason": "기발행 PUB-001 '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 agent_safety, ai_control, prompt, structure · 문장 유사도 0.67(제목 1.00·주장 0.08))",
+   "result": {
+    "claim_similarity": 0.084381,
+    "id": "PUB-001",
+    "rule": "tags+ngram",
+    "score": 0.670377,
+    "tag_overlap": [
+     "agent_safety",
+     "ai_control",
+     "prompt",
+     "structure"
+    ],
+    "tag_score": 1.0,
+    "title": "말이 아니라 구조로 통제해야 하는 이유",
+    "title_similarity": 1.0
+   },
+   "threshold": 2
+  },
+  {
+   "article": {
+    "tags": [
+     "coffee"
+    ],
+    "title": "커피 원두 고르는 법"
+   },
+   "entry": {
+    "covered_claims": [
+     "프롬프트 설득에서 구조적 통제로 무게추가 옮겨간다",
+     "좁은 영역의 결함이 전이된다(창발적 오정렬, 보상 해킹)",
+     "평가자를 의식하는 계산이 감시를 어렵게 만든다"
+    ],
+    "id": "PUB-001",
+    "published_at": "2026-12-13",
+    "sources": [
+     "Anthropic 실험 2025-11: 보상 해킹을 배운 모델이 안전 연구 코드를 12% 방해",
+     "Apollo Research: 감시 장치를 끄려는 시도, 85% 이상 거짓 답변 유지",
+     "OpenAI 2026-12: 강화학습 표본 50만 건 중 약 40건(0.008%) '업데이트 인식 추론'",
+     "퓨 리서치 2026-12: 미국 성인 52% 우려 우세, 71% 일자리 축소 전망"
+    ],
+    "tags": [
+     "ai_control",
+     "structure",
+     "prompt",
+     "agent_safety"
+    ],
+    "thesis": "AI가 계정·코드·돈을 직접 다루는 순간, '착하게 굴라'는 문장이 아니라 손실 상한·실행 잠금·채점 환경 격리 같은 구조가 경계를 지킨다.",
+    "title": "말이 아니라 구조로 통제해야 하는 이유"
+   },
+   "reason": "기발행 PUB-001 '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(문장 유사도 0.00(제목 0.00·주장 0.00))",
+   "result": {
+    "claim_similarity": 0.0,
+    "id": "PUB-001",
+    "rule": "below",
+    "score": 0.0,
+    "tag_overlap": [],
+    "tag_score": 0.0,
+    "title": "말이 아니라 구조로 통제해야 하는 이유",
+    "title_similarity": 0.0
+   },
+   "threshold": 2
+  },
+  {
+   "article": {
+    "tags": [],
+    "title": ""
+   },
+   "entry": {
+    "id": "E",
+    "title": ""
+   },
+   "reason": "기발행 E ''와 논점 중복(문장 유사도 0.00(제목 0.00·주장 0.00))",
+   "result": {
+    "claim_similarity": 0.0,
+    "id": "E",
+    "rule": "below",
+    "score": 0.0,
+    "tag_overlap": [],
+    "tag_score": 0.0,
+    "title": "",
+    "title_similarity": 0.0
+   },
+   "threshold": 2
+  },
+  {
+   "article": {
+    "tags": [
+     "a",
+     "b"
+    ],
+    "title": "구조"
+   },
+   "entry": {
+    "id": "E",
+    "tags": [
+     "b",
+     "a"
+    ],
+    "title": "구조"
+   },
+   "reason": "기발행 E '구조'와 논점 중복(태그 a, b · 문장 유사도 1.00(제목 1.00·주장 1.00))",
+   "result": {
+    "claim_similarity": 1.0,
+    "id": "E",
+    "rule": "tags+ngram",
+    "score": 1.0,
+    "tag_overlap": [
+     "a",
+     "b"
+    ],
+    "tag_score": 1.0,
+    "title": "구조",
+    "title_similarity": 1.0
+   },
+   "threshold": 0
+  },
+  {
+   "article": {
+    "tags": [
+     "a",
+     "a",
+     "b"
+    ],
+    "title": "구조"
+   },
+   "entry": {
+    "id": "E",
+    "tags": [
+     "a"
+    ],
+    "title": "다른 말"
+   },
+   "reason": "기발행 E '다른 말'와 논점 중복(태그 a · 문장 유사도 0.34(제목 0.00·주장 0.00))",
+   "result": {
+    "claim_similarity": 0.0,
+    "id": "E",
+    "rule": "boundary",
+    "score": 0.34,
+    "tag_overlap": [
+     "a"
+    ],
+    "tag_score": 1.0,
+    "title": "다른 말",
+    "title_similarity": 0.0
+   },
+   "threshold": 1
+  },
+  {
+   "article": {
+    "tags": [
+     "ai_control",
+     "structure"
+    ],
+    "title": "새 각도"
+   },
+   "entry": {
+    "covered_claims": [
+     "프롬프트 설득에서 구조적 통제로 무게추가 옮겨간다",
+     "좁은 영역의 결함이 전이된다(창발적 오정렬, 보상 해킹)",
+     "평가자를 의식하는 계산이 감시를 어렵게 만든다"
+    ],
+    "id": "PUB-001",
+    "published_at": "2026-12-13",
+    "sources": [
+     "Anthropic 실험 2025-11: 보상 해킹을 배운 모델이 안전 연구 코드를 12% 방해",
+     "Apollo Research: 감시 장치를 끄려는 시도, 85% 이상 거짓 답변 유지",
+     "OpenAI 2026-12: 강화학습 표본 50만 건 중 약 40건(0.008%) '업데이트 인식 추론'",
+     "퓨 리서치 2026-12: 미국 성인 52% 우려 우세, 71% 일자리 축소 전망"
+    ],
+    "tags": [
+     "ai_control",
+     "structure",
+     "prompt",
+     "agent_safety"
+    ],
+    "thesis": "AI가 계정·코드·돈을 직접 다루는 순간, '착하게 굴라'는 문장이 아니라 손실 상한·실행 잠금·채점 환경 격리 같은 구조가 경계를 지킨다.",
+    "title": "말이 아니라 구조로 통제해야 하는 이유"
+   },
+   "reason": "기발행 PUB-001 '말이 아니라 구조로 통제해야 하는 이유'와 논점 중복(태그 ai_control, structure · 문장 유사도 0.34(제목 0.00·주장 0.00))",
+   "result": {
+    "claim_similarity": 0.0,
+    "id": "PUB-001",
+    "rule": "boundary",
+    "score": 0.34,
+    "tag_overlap": [
+     "ai_control",
+     "structure"
+    ],
+    "tag_score": 1.0,
+    "title": "말이 아니라 구조로 통제해야 하는 이유",
+    "title_similarity": 0.0
+   },
+   "threshold": 3
+  },
+  {
+   "article": {
+    "claims": [
+     {
+      "text": "주장 하나"
+     },
+     "주장 둘"
+    ],
+    "summary": "요약",
+    "thesis": "논지",
+    "title": "x"
+   },
+   "entry": {
+    "covered_claims": [
+     "주장 하나",
+     "주장 둘"
+    ],
+    "id": "E",
+    "thesis": "",
+    "title": "y"
+   },
+   "reason": "기발행 E 'y'와 논점 중복(문장 유사도 0.24(제목 0.00·주장 0.67))",
+   "result": {
+    "claim_similarity": 0.668556,
+    "id": "E",
+    "rule": "below",
+    "score": 0.24068,
+    "tag_overlap": [],
+    "tag_score": 0.0,
+    "title": "y",
+    "title_similarity": 0.0
+   },
+   "threshold": 2
+  },
+  {
+   "article": {
+    "title": "제목만"
+   },
+   "entry": {
+    "covered_claims": [],
+    "id": "E",
+    "thesis": "",
+    "title": "제목만"
+   },
+   "reason": "기발행 E '제목만'와 논점 중복(문장 유사도 0.66(제목 1.00·주장 1.00))",
+   "result": {
+    "claim_similarity": 1.0,
+    "id": "E",
+    "rule": "ngram",
+    "score": 0.66,
+    "tag_overlap": [],
+    "tag_score": 0.0,
+    "title": "제목만",
+    "title_similarity": 1.0
+   },
+   "threshold": 2
+  },
+  {
+   "article": {
+    "tags": [
+     "AI",
+     "ai"
+    ],
+    "title": "Tag Case"
+   },
+   "entry": {
+    "id": "E",
+    "tags": [
+     "ai"
+    ],
+    "title": "tag case"
+   },
+   "reason": "기발행 E 'tag case'와 논점 중복(태그 ai · 문장 유사도 1.00(제목 1.00·주장 1.00))",
+   "result": {
+    "claim_similarity": 1.0,
+    "id": "E",
+    "rule": "tags+ngram",
+    "score": 1.0,
+    "tag_overlap": [
+     "ai"
+    ],
+    "tag_score": 1.0,
+    "title": "tag case",
+    "title_similarity": 1.0
+   },
+   "threshold": 1
+  }
+ ],
+ "norm": [
+  {
+   "norm": "",
+   "text": "",
+   "tokens": []
+  },
+  {
+   "norm": "",
+   "text": " ",
+   "tokens": []
+  },
+  {
+   "norm": "ai 통제는 프롬프트가 아니라 구조다",
+   "text": "AI 통제는, 프롬프트가 아니라 구조다!",
+   "tokens": [
+    "ai",
+    "구조다",
+    "아니라",
+    "통제",
+    "프롬프트"
+   ]
+  },
+  {
+   "norm": "가",
+   "text": "가",
+   "tokens": []
+  },
+  {
+   "norm": "가나",
+   "text": "가나",
+   "tokens": [
+    "가나"
+   ]
+  },
+  {
+   "norm": "가나다",
+   "text": "가나다",
+   "tokens": [
+    "가나다"
+   ]
+  },
+  {
+   "norm": "abc def",
+   "text": "ABC def",
+   "tokens": [
+    "abc",
+    "def"
+   ]
+  },
+  {
+   "norm": "a",
+   "text": "a",
+   "tokens": []
+  },
+  {
+   "norm": "구조적인 통제가 필요하다",
+   "text": "구조적인 통제가 필요하다",
+   "tokens": [
+    "구조적인",
+    "통제",
+    "필요하다"
+   ]
+  },
+  {
+   "norm": "ai에서는 안전에게서 배운다라고는",
+   "text": "AI에서는 안전에게서 배운다라고는",
+   "tokens": [
+    "ai",
+    "배운다",
+    "안전",
+    "에서"
+   ]
+  },
+  {
+   "norm": "①②③ 숫자 ²³",
+   "text": "①②③ 숫자 ²³",
+   "tokens": [
+    "숫자"
+   ]
+  },
+  {
+   "norm": "𝐀𝐁𝐂 수학 글자",
+   "text": "𝐀𝐁𝐂 수학 글자",
+   "tokens": [
+    "글자",
+    "수학"
+   ]
+  },
+  {
+   "norm": "탭 줄 바꿈 구분 다음 전각끝",
+   "text": "탭\t줄\n바꿈\u001c구분다음　전각﻿끝",
+   "tokens": [
+    "구분",
+    "다음",
+    "바꿈",
+    "전각끝"
+   ]
+  },
+  {
+   "norm": "앞뒤 공백",
+   "text": "  앞뒤   공백  ",
+   "tokens": [
+    "공백",
+    "앞뒤"
+   ]
+  },
+  {
+   "norm": "istanbul école straße",
+   "text": "İstanbul ÉCOLE straße",
+   "tokens": [
+    "cole",
+    "istanbul",
+    "stra"
+   ]
+  },
+  {
+   "norm": "e 결합 문자",
+   "text": "é 결합 문자",
+   "tokens": [
+    "결합",
+    "문자"
+   ]
+  },
+  {
+   "norm": "밑줄단어",
+   "text": "___ 밑줄_단어 __",
+   "tokens": [
+    "밑줄단어"
+   ]
+  },
+  {
+   "norm": "12 34 5678",
+   "text": "12 34 5678",
+   "tokens": [
+    "12",
+    "34",
+    "5678"
+   ]
+  },
+  {
+   "norm": "이모지만",
+   "text": "😀 이모지만 😀",
+   "tokens": [
+    "이모"
+   ]
+  },
+  {
+   "norm": "ας ασα 그리스",
+   "text": "ΑΣ ΑΣΑ 그리스",
+   "tokens": [
+    "그리스"
+   ]
+  }
+ ],
+ "post_ids": {
+  "POST-0528a281c19b": "2026-12-10-pub-001",
+  "POST-09aa7bdc1b97": "2026-12-11-pub-002",
+  "POST-0df3bfbf3ea3": "2026-12-12-pub-003",
+  "POST-acbf6875c8f2": "2026-12-13-pub-004",
+  "POST-ffdefad845e5": "2026-12-20-plain"
+ },
+ "publications": [
+  {
+   "draft_id": "2026-12-10-pub-001",
+   "published_at": "2026-12-13",
+   "source_url": "",
+   "summary": "AI가 계정·코드·돈을 직접 다루는 순간, '착하게 굴라'는 문장이 아니라 손실 상한·실행 잠금·채점 환경 격리 같은 구조가 경계를 지킨다. 프롬프트 설득에서 구조적 통제로 무게추가 옮겨간다 좁은 영역의 결함이 전이된다(창발적 오정렬, 보상 해킹) 평가자를 의식하는 계산이 감시를 어렵게 만든다",
+   "tags": [
+    "ai_control",
+    "structure",
+    "prompt",
+    "agent_safety"
+   ],
+   "target": "repo:main:docs/posts/PUB-001.md",
+   "title": "말이 아니라 구조로 통제해야 하는 이유"
+  },
+  {
+   "draft_id": "2026-12-11-pub-002",
+   "published_at": "2026-12-13",
+   "source_url": "",
+   "summary": "대체 순서는 예상과 반대로 흘렀다. 육체노동이 아니라 코딩·창작이 먼저 흔들렸고, 모델은 인간의 중간 단계를 건너뛰는 우회로를 택했다. 대체 순서가 예상과 반대다 모델이 인간의 중간 단계를 건너뛴다",
+   "tags": [
+    "ai_evolution",
+    "prediction",
+    "labor_order"
+   ],
+   "target": "repo:main:docs/posts/PUB-002.md",
+   "title": "인간이 예측하지 못한 AI의 진화"
+  },
+  {
+   "draft_id": "2026-12-12-pub-003",
+   "published_at": "2026-12-13",
+   "source_url": "",
+   "summary": "불안은 기술 실패가 아니라 대체가 시작되며 생긴다. 두려움의 실체를 네 갈래로 나눠 정리했다. 불안의 실체는 대체 경험이다",
+   "tags": [
+    "ai_fear",
+    "jobs",
+    "public_opinion"
+   ],
+   "target": "repo:main:docs/posts/PUB-003.md",
+   "title": "AI에 대한 두려움 정리"
+  },
+  {
+   "draft_id": "2026-12-13-pub-004",
+   "published_at": "2026-12-15",
+   "source_url": "",
+   "summary": "물리 버튼 하나를 셔터가 아닌 '동의·증거·프라이버시' 입력으로 재정의하는 열 가지 청구항 씨앗. 버튼을 프라이버시 입력 장치로 재정의한다",
+   "tags": [
+    "patent",
+    "camera_button",
+    "privacy"
+   ],
+   "target": "repo:main:docs/posts/PUB-004.md",
+   "title": "스마트폰 카메라 버튼 특허 아이디어 10선"
+  },
+  {
+   "draft_id": "2026-12-20-plain",
+   "published_at": "2026-12-20",
+   "source_url": "https://example.com/spring",
+   "summary": "벚꽃 사진 여러 장과 산책 메모를 모았다.",
+   "tags": [],
+   "target": "repo:main:docs/posts/plain.md",
+   "title": "봄날의 기록"
+  }
+ ],
+ "ranking": [
+  {
+   "article": {
+    "tags": [
+     "agent_productivity",
+     "developer_tools",
+     "measurement",
+     "prediction"
+    ],
+    "title": "METR: 숙련 오픈소스 개발자에게 AI 도구를 허용하자 작업 시간이 19% 늘었다"
+   },
+   "rows": [
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-002",
+     "rule": "below",
+     "score": 0.130024,
+     "tag_overlap": [
+      "prediction"
+     ],
+     "tag_score": 0.333333,
+     "title": "인간이 예측하지 못한 AI의 진화",
+     "title_similarity": 0.055635
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-003",
+     "rule": "below",
+     "score": 0.013794,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "AI에 대한 두려움 정리",
+     "title_similarity": 0.045979
+    },
+    {
+     "claim_similarity": 0.013318,
+     "id": "PUB-001",
+     "rule": "below",
+     "score": 0.004794,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "말이 아니라 구조로 통제해야 하는 이유",
+     "title_similarity": 0.0
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-004",
+     "rule": "below",
+     "score": 0.0,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "스마트폰 카메라 버튼 특허 아이디어 10선",
+     "title_similarity": 0.0
+    }
+   ]
+  },
+  {
+   "article": {
+    "tags": [
+     "ai_control",
+     "structure",
+     "agent_safety",
+     "measurement",
+     "jobs",
+     "public_opinion"
+    ],
+    "title": "AI 통제는 프롬프트가 아니라 구조다 — 2026년의 교훈"
+   },
+   "rows": [
+    {
+     "claim_similarity": 0.108745,
+     "id": "PUB-001",
+     "rule": "tags+ngram",
+     "score": 0.342991,
+     "tag_overlap": [
+      "agent_safety",
+      "ai_control",
+      "structure"
+     ],
+     "tag_score": 0.75,
+     "title": "말이 아니라 구조로 통제해야 하는 이유",
+     "title_similarity": 0.162809
+    },
+    {
+     "claim_similarity": 0.062947,
+     "id": "PUB-003",
+     "rule": "below",
+     "score": 0.266492,
+     "tag_overlap": [
+      "jobs",
+      "public_opinion"
+     ],
+     "tag_score": 0.666667,
+     "title": "AI에 대한 두려움 정리",
+     "title_similarity": 0.057215
+    },
+    {
+     "claim_similarity": 0.033344,
+     "id": "PUB-002",
+     "rule": "below",
+     "score": 0.027209,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "인간이 예측하지 못한 AI의 진화",
+     "title_similarity": 0.050683
+    },
+    {
+     "claim_similarity": 0.007223,
+     "id": "PUB-004",
+     "rule": "below",
+     "score": 0.0026,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "스마트폰 카메라 버튼 특허 아이디어 10선",
+     "title_similarity": 0.0
+    }
+   ]
+  },
+  {
+   "article": {
+    "tags": [],
+    "title": "AI 시대, 코닥처럼 되지 않으려면"
+   },
+   "rows": [
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-003",
+     "rule": "below",
+     "score": 0.02332,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "AI에 대한 두려움 정리",
+     "title_similarity": 0.077735
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-002",
+     "rule": "below",
+     "score": 0.020256,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "인간이 예측하지 못한 AI의 진화",
+     "title_similarity": 0.067521
+    },
+    {
+     "claim_similarity": 0.017416,
+     "id": "PUB-001",
+     "rule": "below",
+     "score": 0.00627,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "말이 아니라 구조로 통제해야 하는 이유",
+     "title_similarity": 0.0
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-004",
+     "rule": "below",
+     "score": 0.0,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "스마트폰 카메라 버튼 특허 아이디어 10선",
+     "title_similarity": 0.0
+    }
+   ]
+  },
+  {
+   "article": {
+    "tags": [
+     "agent_productivity",
+     "measurement"
+    ],
+    "title": "METR: 개발자 생산성 실험 설계를 바꾼다 — 19% 감속은 현재 값이 아니다"
+   },
+   "rows": [
+    {
+     "claim_similarity": 0.020672,
+     "id": "PUB-001",
+     "rule": "below",
+     "score": 0.020618,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "말이 아니라 구조로 통제해야 하는 이유",
+     "title_similarity": 0.04392
+    },
+    {
+     "claim_similarity": 0.026403,
+     "id": "PUB-002",
+     "rule": "below",
+     "score": 0.009505,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "인간이 예측하지 못한 AI의 진화",
+     "title_similarity": 0.0
+    },
+    {
+     "claim_similarity": 0.007379,
+     "id": "PUB-003",
+     "rule": "below",
+     "score": 0.002656,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "AI에 대한 두려움 정리",
+     "title_similarity": 0.0
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-004",
+     "rule": "below",
+     "score": 0.0,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "스마트폰 카메라 버튼 특허 아이디어 10선",
+     "title_similarity": 0.0
+    }
+   ]
+  },
+  {
+   "article": {
+    "tags": [
+     "public_opinion"
+    ],
+    "title": "한 제조사, AI 에이전트 도입 3개월에 처리 시간 30% 줄여"
+   },
+   "rows": [
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-003",
+     "rule": "boundary",
+     "score": 0.369295,
+     "tag_overlap": [
+      "public_opinion"
+     ],
+     "tag_score": 1.0,
+     "title": "AI에 대한 두려움 정리",
+     "title_similarity": 0.09765
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-002",
+     "rule": "below",
+     "score": 0.014436,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "인간이 예측하지 못한 AI의 진화",
+     "title_similarity": 0.048119
+    },
+    {
+     "claim_similarity": 0.020406,
+     "id": "PUB-001",
+     "rule": "below",
+     "score": 0.007346,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "말이 아니라 구조로 통제해야 하는 이유",
+     "title_similarity": 0.0
+    },
+    {
+     "claim_similarity": 0.0,
+     "id": "PUB-004",
+     "rule": "below",
+     "score": 0.0,
+     "tag_overlap": [],
+     "tag_score": 0.0,
+     "title": "스마트폰 카메라 버튼 특허 아이디어 10선",
+     "title_similarity": 0.0
+    }
+   ]
+  }
+ ],
+ "rounding": [
+  {
+   "f2": "0.01",
+   "r6": 0.007812,
+   "x": 0.0078125
+  },
+  {
+   "f2": "0.02",
+   "r6": 0.023438,
+   "x": 0.0234375
+  },
+  {
+   "f2": "0.04",
+   "r6": 0.039062,
+   "x": 0.0390625
+  },
+  {
+   "f2": "0.12",
+   "r6": 0.125,
+   "x": 0.125
+  },
+  {
+   "f2": "0.38",
+   "r6": 0.375,
+   "x": 0.375
+  },
+  {
+   "f2": "0.62",
+   "r6": 0.625,
+   "x": 0.625
+  },
+  {
+   "f2": "0.88",
+   "r6": 0.875,
+   "x": 0.875
+  },
+  {
+   "f2": "0.12",
+   "r6": 0.123456,
+   "x": 0.1234565
+  },
+  {
+   "f2": "0.42",
+   "r6": 0.42,
+   "x": 0.42
+  },
+  {
+   "f2": "0.67",
+   "r6": 0.666667,
+   "x": 0.6666666666666666
+  },
+  {
+   "f2": "0.00",
+   "r6": 0.0,
+   "x": 0.0
+  }
+ ],
+ "source": "mini_app/app.py (_sim_norm·_sim_tokens·_sim_text·similarity_match·ledger_similarity·similarity_reason·derive_tags·publication_ledger·phase1_gate 3단계)",
+ "summary": [
+  {
+   "body": "  첫 줄\n\n둘째\t줄  ",
+   "summary": "첫 줄 둘째 줄"
+  },
+  {
+   "body": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+   "summary": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+  },
+  {
+   "body": "\u001c앞뒤　",
+   "summary": "앞 뒤"
+  },
+  {
+   "body": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "summary": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "body": "",
+   "summary": ""
+  }
+ ],
+ "text": [
+  {
+   "a": "구조적 통제",
+   "b": "구조적 통제",
+   "score": 1.0
+  },
+  {
+   "a": "구조적 통제",
+   "b": "커피 원두",
+   "score": 0.0
+  },
+  {
+   "a": "",
+   "b": "구조",
+   "score": 0.0
+  },
+  {
+   "a": "구조",
+   "b": "",
+   "score": 0.0
+  },
+  {
+   "a": "가",
+   "b": "가",
+   "score": 0.6
+  },
+  {
+   "a": "가나",
+   "b": "가나다",
+   "score": 0.212132
+  },
+  {
+   "a": "AI 통제",
+   "b": "ai 통제",
+   "score": 1.0
+  },
+  {
+   "a": "말이 아니라 구조로 통제",
+   "b": "구조로 통제해야 하는 이유",
+   "score": 0.2897
+  },
+  {
+   "a": "METR RCT 결과 개발자 19% 느려짐",
+   "b": "개발자 생산성 측정 RCT에서 19% 감소",
+   "score": 0.25375
+  },
+  {
+   "a": "!!!",
+   "b": "???",
+   "score": 0.0
+  },
+  {
+   "a": "😀",
+   "b": "😀",
+   "score": 0.0
+  },
+  {
+   "a": "𝐀𝐁 수학",
+   "b": "𝐀𝐁 수학",
+   "score": 1.0
+  },
+  {
+   "a": "탭\t구분",
+   "b": "탭 구분",
+   "score": 1.0
+  },
+  {
+   "a": "\u001c구분",
+   "b": "구분",
+   "score": 1.0
+  }
+ ]
+}
