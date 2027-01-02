@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gemini·GitHub 호출은 코드에 고정된 https 주소만 쓴다.
+  평문 http 는 사용자가 넣은 글감 URL(오래된 블로그 등)을 읽기 위해서만 허용하며,
+  그 요청도 UrlGuard 가 내부·사설 주소를 막는다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+    </domain-config>
+</network-security-config>

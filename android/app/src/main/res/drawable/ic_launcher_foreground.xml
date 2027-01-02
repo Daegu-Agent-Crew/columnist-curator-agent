@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 펜촉 모양 단순 아이콘(108dp 캔버스, 안전 영역 66dp 안). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L68,58 L54,80 L40,58 Z" />
+    <path
+        android:fillColor="#6D4AFF"
+        android:pathData="M53,50 h2 v22 h-2 Z" />
+    <path
+        android:fillColor="#6D4AFF"
+        android:pathData="M54,48 m-3,0 a3,3 0,1 0,6 0 a3,3 0,1 0,-6 0" />
+</vector>

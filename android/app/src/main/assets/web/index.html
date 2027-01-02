@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>칼럼니스트 데스크</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="desk">
+
+  <!-- 데스크 (목록) — 원본 mini_app/index.html #view-desk -->
+  <section id="view-desk">
+    <header class="mast">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5H5v15h15v-9M12 12l8-8 2 2-8 8-3 1zM8 17h8"/></svg></span><div><h1>칼럼니스트 데스크</h1><p>자료에서 한 편의 글까지</p></div></div>
+      <button class="txtbtn" type="button" id="settingsBtn">설정</button>
+    </header>
+
+    <div class="desk-stats" aria-label="작업 현황">
+      <button class="stat-card" type="button" data-stat="pending"><strong id="pendingCount">—</strong><span>분석할 글감</span></button>
+      <button class="stat-card" type="button" data-stat="unpublished"><strong id="unpublishedCount">—</strong><span>발행 대기</span></button>
+      <button class="stat-card" type="button" data-stat="published"><strong id="publishedCount">—</strong><span>발행한 글</span></button>
+    </div>
+
+    <div class="tabbar">
+      <nav class="tabs" role="tablist" aria-label="데스크 구역">
+        <button type="button" class="tab on" data-tab="inbox" role="tab" aria-selected="true">글감</button>
+        <button type="button" class="tab" data-tab="drafts" role="tab" aria-selected="false">초안<em class="tabcount" id="draftCount"></em></button>
+        <button type="button" class="tab" data-tab="publications" role="tab" aria-selected="false">발행</button>
+      </nav>
+      <div class="filterwrap" id="inboxTools">
+        <button class="filterbtn" type="button" id="filterBtn" aria-haspopup="true" aria-expanded="false">
+          <span>상태 필터</span><span class="cur" id="filterCur" hidden></span><span class="caret">▾</span>
+        </button>
+        <div class="menu" id="filterMenu" hidden role="menu"></div>
+      </div>
+    </div>
+
+    <div id="tab-inbox">
+      <div class="section-toolbar"><div><h2>모아 둔 글감</h2><p>최근 추가한 자료부터 살펴보세요.</p></div><button class="btn primary" type="button" id="quickToggle" aria-expanded="false" aria-controls="quickForm">＋ 글감 추가</button></div>
+      <div class="quick" id="quickForm" role="group" aria-label="새 글감" hidden>
+        <div class="quickhead"><strong>새 글감</strong><span>URL 하나로 추가</span></div>
+        <input autocomplete="off" id="add-url" type="url" inputmode="url" placeholder="웹 · GitHub · Threads · YouTube 주소" aria-label="URL">
+        <input autocomplete="off" id="add-title" type="text" placeholder="제목 (선택) · 비우면 원문·AI 제목" aria-label="제목">
+        <button class="linkbtn flush" type="button" id="pasteToggle" aria-expanded="false"><span>본문 직접 붙여넣기</span><span class="caret">▾</span></button>
+        <textarea id="add-text" hidden aria-label="본문" placeholder="원문 내용을 붙여 넣으세요. 넣으면 URL을 내려받지 않습니다. 로그인 벽·무자막 영상은 이 길로 통과합니다."></textarea>
+        <button class="btn primary quickadd" type="button" data-action="add">글감 추가</button>
+      </div>
+      <nav class="list-pager" id="inboxPager" aria-label="글감 목록 페이지" hidden></nav>
+      <div class="list" id="inboxList"></div>
+    </div>
+
+    <div id="tab-drafts" hidden>
+      <div class="section-toolbar"><div><h2>내 초안</h2><p>글을 다듬고, 준비되면 발행하세요.</p></div><div class="draft-filter" aria-label="초안 필터"><button type="button" data-draft-filter="all" aria-pressed="true">전체</button><button type="button" data-draft-filter="unpublished" aria-pressed="false">발행 대기</button></div></div>
+      <nav class="list-pager" id="draftsPager" aria-label="초안 목록 페이지" hidden></nav>
+      <div class="list" id="draftList"></div>
+    </div>
+
+    <div id="tab-publications" hidden>
+      <div class="section-toolbar"><div><h2>발행한 글</h2><p>이 앱에서 발행한 글을 최신순으로 모았습니다.</p></div></div>
+      <div class="btnrow"><input type="search" id="pub-query" aria-label="발행 글 제목·내용 검색" placeholder="제목·내용 검색" autocomplete="off"><button class="btn" type="button" data-action="pub-search">검색</button></div>
+      <div class="ledger-list" id="ledgerList"></div>
+    </div>
+  </section>
+
+  <!-- 상세 -->
+  <section id="view-detail" hidden>
+    <div class="dhead">
+      <button class="back" type="button" data-action="back"><span class="lt">‹</span><span>글감 목록</span></button>
+      <div class="dotswrap">
+        <button class="dots" type="button" id="dotsBtn" aria-label="더보기" aria-haspopup="true" aria-expanded="false">···</button>
+        <div class="menu" id="dotsMenu" hidden role="menu"></div>
+      </div>
+    </div>
+    <div class="detail" id="detailBody"></div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="view-settings" hidden>
+    <div class="dhead">
+      <button class="back" type="button" data-action="back"><span class="lt">‹</span><span>데스크</span></button>
+      <span class="dheadtitle">설정</span>
+      <span class="dhead-spacer"></span>
+    </div>
+    <div id="settingsBody"></div>
+  </section>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="core.js"></script>
+<script src="rubric.js"></script>
+<script src="similarity.js"></script>
+<script src="materials.js"></script>
+<script src="workflow.js"></script>
+<script src="desk.js"></script>
+<script src="panels.js"></script>
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
